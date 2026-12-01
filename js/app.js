@@ -1576,6 +1576,65 @@ function getStatusBadgeClass(status) {
 // INVITATIONS (ភ្ញៀវត្រៀមហៅ & RSVP) LOGIC
 // ==========================================
 
+function normalizeInvLocationKey(addr) {
+  return String(addr || '').trim().replace(/\s+/g, '').toLowerCase();
+}
+
+function populateInvLocationFilter(selectedValue = 'all') {
+  const select = document.getElementById('inv-location-filter');
+  if (!select) return;
+
+  const groups = new Map();
+  let emptyCount = 0;
+
+  state.invitations.forEach(inv => {
+    const raw = String(inv.address || '').trim();
+    if (!raw) {
+      emptyCount++;
+      return;
+    }
+    const key = normalizeInvLocationKey(raw);
+    if (!groups.has(key)) {
+      groups.set(key, { key, label: raw, count: 0, labelCounts: new Map() });
+    }
+    const entry = groups.get(key);
+    entry.count++;
+    entry.labelCounts.set(raw, (entry.labelCounts.get(raw) || 0) + 1);
+  });
+
+  // Pick the most frequent (or shortest without extra spaces) label per group
+  const sortedLocations = Array.from(groups.values()).map(g => {
+    let bestLabel = g.label;
+    let bestScore = -1;
+    g.labelCounts.forEach((cnt, lbl) => {
+      // Prefer higher frequency, then fewer spaces
+      const score = cnt * 100 - (lbl.match(/\s/g) || []).length;
+      if (score > bestScore) {
+        bestScore = score;
+        bestLabel = lbl;
+      }
+    });
+    return { key: g.key, label: bestLabel, count: g.count };
+  }).sort((a, b) => a.label.localeCompare(b.label, 'km'));
+
+  select.innerHTML = '<option value="all">📍 ស្រុក/ខេត្តទាំងអស់</option>';
+  sortedLocations.forEach(loc => {
+    const opt = document.createElement('option');
+    opt.value = loc.key;
+    opt.textContent = `📍 ${loc.label} (${loc.count})`;
+    if (selectedValue === loc.key) opt.selected = true;
+    select.appendChild(opt);
+  });
+
+  if (emptyCount > 0) {
+    const opt = document.createElement('option');
+    opt.value = '__empty__';
+    opt.textContent = `មិនទាន់កំណត់ទីតាំង (${emptyCount})`;
+    if (selectedValue === '__empty__') opt.selected = true;
+    select.appendChild(opt);
+  }
+}
+
 function renderInvitationsTable() {
   const tbody = document.getElementById('invitations-table-body');
   if (!tbody) return;
@@ -1584,6 +1643,10 @@ function renderInvitationsTable() {
   const statusFilter = document.getElementById('inv-status-filter')?.value || 'all';
   const viaFilter = document.getElementById('inv-via-filter')?.value || 'all';
   const debtFilter = document.getElementById('inv-debt-filter')?.value || 'all';
+  const locSelect = document.getElementById('inv-location-filter');
+  const locFilter = locSelect?.value || 'all';
+
+  populateInvLocationFilter(locFilter);
 
   // Calculate summary metrics
   const totalCount = state.invitations.length;
@@ -1605,6 +1668,7 @@ function renderInvitationsTable() {
   if (unseenEl) unseenEl.textContent = unseenCount;
 
   // Filter list
+  const effectiveLocFilter = locSelect?.value || 'all';
   const filtered = state.invitations.filter(i => {
     const matchSearch = String(i.guest_name || '').toLowerCase().includes(searchQuery) ||
                         String(i.address || '').toLowerCase().includes(searchQuery) ||
@@ -1612,8 +1676,11 @@ function renderInvitationsTable() {
     const matchStatus = statusFilter === 'all' || (i.response_status || '') === statusFilter;
     const matchVia = viaFilter === 'all' || (i.invite_via || '') === viaFilter;
     const matchDebt = debtFilter === 'all' || (i.debt_status || '') === debtFilter;
+    const addrKey = normalizeInvLocationKey(i.address);
+    const matchLoc = effectiveLocFilter === 'all' ||
+                     (effectiveLocFilter === '__empty__' ? addrKey === '' : addrKey === effectiveLocFilter);
 
-    return matchSearch && matchStatus && matchVia && matchDebt;
+    return matchSearch && matchStatus && matchVia && matchDebt && matchLoc;
   });
 
   const countEl = document.getElementById('inv-filter-count');
@@ -2741,6 +2808,8 @@ function initEventListeners() {
   if (invViaFilter) invViaFilter.addEventListener('change', renderInvitationsTable);
   const invDebtFilter = document.getElementById('inv-debt-filter');
   if (invDebtFilter) invDebtFilter.addEventListener('change', renderInvitationsTable);
+  const invLocationFilter = document.getElementById('inv-location-filter');
+  if (invLocationFilter) invLocationFilter.addEventListener('change', renderInvitationsTable);
 
   // Modal Form for Adding Location
   const locForm = document.getElementById('location-form');
