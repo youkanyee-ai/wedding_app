@@ -957,21 +957,27 @@ function editGift(id) {
   }
 }
 
-async function deleteGift(id) {
-  if (!confirm('តើបងពិតជាចង់លុបទិន្នន័យចំណងដៃនេះមែនទេ?')) return;
+function deleteGift(id) {
+  const gift = state.gifts.find(g => String(g.id) === String(id));
+  openDeleteConfirmModal({
+    title: 'បញ្ជាក់ការលុបចំណងដៃ',
+    message: 'តើបងពិតជាចង់លុបទិន្នន័យចំណងដៃនេះចេញពីបញ្ជីមែនទេ?',
+    itemName: gift ? gift.guest_name : '',
+    onConfirm: async () => {
+      if (state.apiUrl) {
+        const res = await callBackend('deleteGift', 'POST', { id: id });
+        if (res && res.success) {
+          showToast('លុបទិន្នន័យចំណងដៃជោគជ័យ!', 'success');
+        }
+      } else {
+        showToast('លុបក្នុងទម្រង់ Offline ជោគជ័យ!', 'info');
+      }
 
-  if (state.apiUrl) {
-    const res = await callBackend('deleteGift', 'POST', { id: id });
-    if (res && res.success) {
-      showToast('លុបទិន្នន័យចំណងដៃជោគជ័យ!', 'success');
+      state.gifts = state.gifts.filter(g => String(g.id) !== String(id));
+      renderDashboard();
+      renderGiftsTable();
     }
-  } else {
-    showToast('លុបក្នុងទម្រង់ Offline ជោគជ័យ!', 'info');
-  }
-
-  state.gifts = state.gifts.filter(g => String(g.id) !== String(id));
-  renderDashboard();
-  renderGiftsTable();
+  });
 }
 
 async function handleExpenseSubmit(e) {
@@ -1114,21 +1120,27 @@ function editExpense(id) {
   }
 }
 
-async function deleteExpense(id) {
-  if (!confirm('តើបងពិតជាចង់លុបទិន្នន័យចំណាយនេះមែនទេ?')) return;
+function deleteExpense(id) {
+  const expense = state.expenses.find(e => String(e.id) === String(id));
+  openDeleteConfirmModal({
+    title: 'បញ្ជាក់ការលុបការចំណាយ',
+    message: 'តើបងពិតជាចង់លុបទិន្នន័យចំណាយនេះចេញពីបញ្ជីមែនទេ?',
+    itemName: expense ? expense.expense_name : '',
+    onConfirm: async () => {
+      if (state.apiUrl) {
+        const res = await callBackend('deleteExpense', 'POST', { id: id });
+        if (res && res.success) {
+          showToast('លុបទិន្នន័យចំណាយជោគជ័យ!', 'success');
+        }
+      } else {
+        showToast('លុបក្នុងទម្រង់ Offline ជោគជ័យ!', 'info');
+      }
 
-  if (state.apiUrl) {
-    const res = await callBackend('deleteExpense', 'POST', { id: id });
-    if (res && res.success) {
-      showToast('លុបទិន្នន័យចំណាយជោគជ័យ!', 'success');
+      state.expenses = state.expenses.filter(e => String(e.id) !== String(id));
+      renderDashboard();
+      renderExpensesTable();
     }
-  } else {
-    showToast('លុបក្នុងទម្រង់ Offline ជោគជ័យ!', 'info');
-  }
-
-  state.expenses = state.expenses.filter(e => String(e.id) !== String(id));
-  renderDashboard();
-  renderExpensesTable();
+  });
 }
 
 // ==========================================
@@ -1692,6 +1704,77 @@ function updateInvCardHighlights(statusFilter, debtFilter) {
   }
 }
 
+function normalizeGuestBaseName(name) {
+  let s = String(name || '').trim().replace(/\s+/g, '').toLowerCase();
+  // Strip common spouse/family suffixes (including common typos like និហស្វាមី)
+  s = s.replace(/(និងស្វាមី|និហស្វាមី|និងភរិយា|និងគ្រួសារ|និងកូន|ព្រមទាំងគ្រួសារ)$/g, '');
+  return s;
+}
+
+function getDuplicateInvitationIdSet() {
+  const groups = new Map();
+  state.invitations.forEach(inv => {
+    const key = normalizeGuestBaseName(inv.guest_name);
+    if (!key) return;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(String(inv.id));
+  });
+  const dupSet = new Set();
+  groups.forEach(ids => {
+    if (ids.length > 1) {
+      ids.forEach(id => dupSet.add(id));
+    }
+  });
+  return dupSet;
+}
+
+function findDuplicateInvitations(name, excludeId = null) {
+  const targetKey = normalizeGuestBaseName(name);
+  if (!targetKey || targetKey.length < 2) return [];
+  return state.invitations.filter(inv => {
+    if (excludeId && String(inv.id) === String(excludeId)) return false;
+    return normalizeGuestBaseName(inv.guest_name) === targetKey;
+  });
+}
+
+function toggleInvDuplicatesFilter() {
+  state.showInvDuplicatesOnly = !state.showInvDuplicatesOnly;
+  const btn = document.getElementById('inv-dup-check-btn');
+  if (btn) {
+    if (state.showInvDuplicatesOnly) {
+      btn.classList.add('ring-2', 'ring-amber-500', 'bg-amber-100');
+    } else {
+      btn.classList.remove('ring-2', 'ring-amber-500', 'bg-amber-100');
+    }
+  }
+  renderInvitationsTable();
+}
+
+function checkInvDuplicateLive() {
+  const input = document.getElementById('inv-guest-name');
+  const warnBox = document.getElementById('inv-duplicate-warning');
+  if (!input || !warnBox) return;
+
+  const val = input.value.trim();
+  const dups = findDuplicateInvitations(val, state.editingInvitationId);
+  if (dups.length === 0) {
+    warnBox.classList.add('hidden');
+    warnBox.innerHTML = '';
+    return;
+  }
+
+  warnBox.classList.remove('hidden');
+  warnBox.innerHTML = `
+    <div class="font-bold flex items-center gap-1.5 text-amber-900">
+      <i class="fa-solid fa-triangle-exclamation text-amber-600"></i>
+      <span>រកឃើញឈ្មោះស្រដៀង/ស្ទួនក្នុងបញ្ជី (${dups.length})៖</span>
+    </div>
+    <ul class="list-disc pl-5 space-y-0.5 text-[11px]">
+      ${dups.slice(0, 4).map(d => `<li><strong>${escapeHtml(d.guest_name)}</strong> (${escapeHtml(d.address || 'មិនកំណត់ទីតាំង')} • ${escapeHtml(d.response_status || 'មិនទាន់ផ្ញើ')})</li>`).join('')}
+    </ul>
+  `;
+}
+
 function renderInvitationsTable() {
   const tbody = document.getElementById('invitations-table-body');
   if (!tbody) return;
@@ -1704,6 +1787,17 @@ function renderInvitationsTable() {
   const locFilter = locSelect?.value || 'all';
 
   populateInvLocationFilter(locFilter);
+
+  const duplicateIdSet = getDuplicateInvitationIdSet();
+  const dupBadge = document.getElementById('inv-dup-count-badge');
+  if (dupBadge) {
+    dupBadge.textContent = duplicateIdSet.size;
+    if (duplicateIdSet.size > 0) {
+      dupBadge.className = 'px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-500 text-white';
+    } else {
+      dupBadge.className = 'px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-emerald-100 text-emerald-700';
+    }
+  }
 
   // Calculate summary metrics
   const totalCount = state.invitations.length;
@@ -1734,7 +1828,8 @@ function renderInvitationsTable() {
 
   // Filter list
   const effectiveLocFilter = locSelect?.value || 'all';
-  const filtered = state.invitations.filter(i => {
+  let filtered = state.invitations.filter(i => {
+    if (state.showInvDuplicatesOnly && !duplicateIdSet.has(String(i.id))) return false;
     const matchSearch = String(i.guest_name || '').toLowerCase().includes(searchQuery) ||
                         String(i.address || '').toLowerCase().includes(searchQuery) ||
                         String(i.note || '').toLowerCase().includes(searchQuery);
@@ -1750,22 +1845,42 @@ function renderInvitationsTable() {
     return matchSearch && matchStatus && matchVia && matchDebt && matchLoc;
   });
 
+  if (state.showInvDuplicatesOnly) {
+    filtered = [...filtered].sort((a, b) =>
+      normalizeGuestBaseName(a.guest_name).localeCompare(normalizeGuestBaseName(b.guest_name), 'km')
+    );
+  }
+
   const countEl = document.getElementById('inv-filter-count');
-  if (countEl) countEl.textContent = `បង្ហាញ ${filtered.length} នៃភ្ញៀវសរុប ${totalCount}`;
+  if (countEl) {
+    countEl.textContent = state.showInvDuplicatesOnly
+      ? `⚠️ កំពុងបង្ហាញឈ្មោះស្ទួន ${filtered.length} នាក់ (នៃសរុប ${totalCount})`
+      : `បង្ហាញ ${filtered.length} នៃភ្ញៀវសរុប ${totalCount}`;
+  }
 
   const mobileList = document.getElementById('invitations-mobile-list');
 
   if (filtered.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" class="px-4 py-8 text-center text-gray-400">មិនទាន់មានទិន្នន័យភ្ញៀវត្រៀមហៅនៅឡើយទេ</td></tr>';
-    if (mobileList) mobileList.innerHTML = '<div class="p-6 text-center text-gray-400 text-sm">មិនទាន់មានទិន្នន័យភ្ញៀវត្រៀមហៅនៅឡើយទេ</div>';
+    const emptyMsg = state.showInvDuplicatesOnly
+      ? '🎉 មិនមានឈ្មោះភ្ញៀវស្ទួនគ្នាទេ!'
+      : 'មិនទាន់មានទិន្នន័យភ្ញៀវត្រៀមហៅនៅឡើយទេ';
+    tbody.innerHTML = `<tr><td colspan="8" class="px-4 py-8 text-center text-gray-400">${emptyMsg}</td></tr>`;
+    if (mobileList) mobileList.innerHTML = `<div class="p-6 text-center text-gray-400 text-sm">${emptyMsg}</div>`;
     return;
   }
 
   // 1. Desktop Rows
-  tbody.innerHTML = filtered.map((inv, idx) => `
-    <tr class="border-b hover:bg-pink-50/30 transition">
+  tbody.innerHTML = filtered.map((inv, idx) => {
+    const isDup = duplicateIdSet.has(String(inv.id));
+    return `
+    <tr class="border-b hover:bg-pink-50/30 transition ${isDup ? 'bg-amber-50/40' : ''}">
       <td class="px-4 py-3 text-sm text-gray-400">${idx + 1}</td>
-      <td class="px-4 py-3 font-bold text-gray-900">${escapeHtml(inv.guest_name)}</td>
+      <td class="px-4 py-3 font-bold text-gray-900">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span>${escapeHtml(inv.guest_name)}</span>
+          ${isDup ? '<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800 border border-amber-300" title="មានឈ្មោះស្ទួន ឬស្រដៀងគ្នាក្នុងបញ្ជី">⚠️ ស្ទួន</span>' : ''}
+        </div>
+      </td>
       <td class="px-4 py-3 text-xs text-gray-600">${escapeHtml(inv.address || '—')}</td>
       <td class="px-4 py-3 text-center whitespace-nowrap">
         ${getInvDebtBadge(inv.debt_status)}
@@ -1789,15 +1904,21 @@ function renderInvitationsTable() {
         </button>
       </td>
     </tr>
-  `).join('');
+  `;
+  }).join('');
 
   // 2. Mobile Cards
   if (mobileList) {
-    mobileList.innerHTML = filtered.map(inv => `
-      <div class="p-4 hover:bg-pink-50/20 transition border-b border-gray-100 last:border-b-0 space-y-2.5">
+    mobileList.innerHTML = filtered.map(inv => {
+      const isDup = duplicateIdSet.has(String(inv.id));
+      return `
+      <div class="p-4 hover:bg-pink-50/20 transition border-b border-gray-100 last:border-b-0 space-y-2.5 ${isDup ? 'bg-amber-50/40' : ''}">
         <div class="flex items-start justify-between gap-2">
           <div>
-            <div class="font-bold text-gray-900 text-base leading-tight">${escapeHtml(inv.guest_name)}</div>
+            <div class="font-bold text-gray-900 text-base leading-tight flex items-center gap-1.5 flex-wrap">
+              <span>${escapeHtml(inv.guest_name)}</span>
+              ${isDup ? '<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800 border border-amber-300">⚠️ ស្ទួន</span>' : ''}
+            </div>
             <div class="text-xs text-gray-500 mt-1 flex items-center gap-1.5 flex-wrap">
               <span>📍 ${escapeHtml(inv.address || 'មិនកំណត់ទីតាំង')}</span>
             </div>
@@ -1834,7 +1955,8 @@ function renderInvitationsTable() {
           </button>
         </div>
       </div>
-    `).join('');
+    `;
+    }).join('');
   }
 }
 
@@ -2143,6 +2265,7 @@ function openAddInvitationModal() {
   if (editIdInput) editIdInput.value = '';
 
   initAddressSuggestions();
+  checkInvDuplicateLive();
 
   const modal = document.getElementById('invitation-modal');
   if (modal) {
@@ -2184,6 +2307,8 @@ function editInvitation(id) {
   const submitBtn = document.getElementById('inv-modal-submit-btn');
   if (submitBtn) submitBtn.textContent = 'កែប្រែទិន្នន័យ';
 
+  checkInvDuplicateLive();
+
   const modal = document.getElementById('invitation-modal');
   if (modal) {
     modal.classList.remove('hidden');
@@ -2215,6 +2340,23 @@ async function handleInvitationSubmit(e) {
     note: note
   };
 
+  const dups = findDuplicateInvitations(guestName, state.editingInvitationId);
+  if (dups.length > 0) {
+    openDeleteConfirmModal({
+      title: 'រកឃើញឈ្មោះភ្ញៀវស្ទួន / ស្រដៀងគ្នា',
+      message: `មានឈ្មោះ "${dups[0].guest_name}" (${dups[0].address || 'មិនកំណត់ទីតាំង'}) នៅក្នុងបញ្ជីរួចហើយ។ តើបងពិតជាចង់រក្សាទុកឈ្មោះនេះបន្ថែមទៀតមែនទេ?`,
+      itemName: guestName,
+      confirmText: 'រក្សាទុកដដែល',
+      variant: 'warning',
+      onConfirm: () => executeSaveInvitation(invData)
+    });
+    return;
+  }
+
+  await executeSaveInvitation(invData);
+}
+
+async function executeSaveInvitation(invData) {
   if (state.editingInvitationId) {
     invData.id = state.editingInvitationId;
     if (state.apiUrl) {
@@ -2248,21 +2390,27 @@ async function handleInvitationSubmit(e) {
   renderInvitationsTable();
 }
 
-async function deleteInvitation(id) {
-  if (!confirm('តើបងពិតជាចង់លុបភ្ញៀវនេះចេញពីបញ្ជីត្រៀមហៅមែនទេ?')) return;
+function deleteInvitation(id) {
+  const inv = state.invitations.find(i => String(i.id) === String(id));
+  openDeleteConfirmModal({
+    title: 'បញ្ជាក់ការលុបភ្ញៀវត្រៀមហៅ',
+    message: 'តើបងពិតជាចង់លុបភ្ញៀវនេះចេញពីបញ្ជីត្រៀមហៅមែនទេ?',
+    itemName: inv ? `${inv.guest_name}${inv.address ? ' • ' + inv.address : ''}` : '',
+    onConfirm: async () => {
+      if (state.apiUrl) {
+        const res = await callBackend('deleteInvitation', 'POST', { id: id });
+        if (res && res.success) {
+          showToast('លុបភ្ញៀវជោគជ័យ!', 'success');
+        }
+      } else {
+        showToast('លុបក្នុងទម្រង់ Offline ជោគជ័យ!', 'info');
+      }
 
-  if (state.apiUrl) {
-    const res = await callBackend('deleteInvitation', 'POST', { id: id });
-    if (res && res.success) {
-      showToast('លុបភ្ញៀវជោគជ័យ!', 'success');
+      state.invitations = state.invitations.filter(i => String(i.id) !== String(id));
+      localStorage.setItem('wedding_invitations', JSON.stringify(state.invitations));
+      renderInvitationsTable();
     }
-  } else {
-    showToast('លុបក្នុងទម្រង់ Offline ជោគជ័យ!', 'info');
-  }
-
-  state.invitations = state.invitations.filter(i => String(i.id) !== String(id));
-  localStorage.setItem('wedding_invitations', JSON.stringify(state.invitations));
-  renderInvitationsTable();
+  });
 }
 
 async function updateInvitationStatus(id, newStatus) {
@@ -2870,6 +3018,9 @@ function initEventListeners() {
   const invForm = document.getElementById('invitation-form');
   if (invForm) invForm.addEventListener('submit', handleInvitationSubmit);
 
+  const invNameInput = document.getElementById('inv-guest-name');
+  if (invNameInput) invNameInput.addEventListener('input', checkInvDuplicateLive);
+
   const invSearch = document.getElementById('inv-search-input');
   if (invSearch) invSearch.addEventListener('input', renderInvitationsTable);
   const invStatusFilter = document.getElementById('inv-status-filter');
@@ -2897,8 +3048,20 @@ function initEventListeners() {
   const changePassForm = document.getElementById('change-password-form');
   if (changePassForm) changePassForm.addEventListener('submit', handleChangePasswordSubmit);
 
+  // Custom Delete / Confirm Modal OK Button
+  const delConfirmBtn = document.getElementById('delete-confirm-ok-btn');
+  if (delConfirmBtn) {
+    delConfirmBtn.addEventListener('click', async () => {
+      const action = pendingDeleteConfirmAction;
+      closeDeleteConfirmModal();
+      if (typeof action === 'function') {
+        await action();
+      }
+    });
+  }
+
   // Close modals when clicking backdrop
-  ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal'].forEach(modalId => {
+  ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'delete-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal'].forEach(modalId => {
     const modalEl = document.getElementById(modalId);
     if (modalEl) {
       modalEl.addEventListener('click', (e) => {
@@ -2913,7 +3076,7 @@ function initEventListeners() {
   // Close modals on Escape key
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal'].forEach(modalId => {
+      ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'delete-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal'].forEach(modalId => {
         const modalEl = document.getElementById(modalId);
         if (modalEl && !modalEl.classList.contains('hidden')) {
           modalEl.classList.add('hidden');
@@ -2922,6 +3085,68 @@ function initEventListeners() {
       });
     }
   });
+}
+
+// ==========================================
+// CUSTOM DELETE / CONFIRM MODAL
+// ==========================================
+
+let pendingDeleteConfirmAction = null;
+
+function openDeleteConfirmModal({ title, message, itemName = '', confirmText = 'លុបចោល', variant = 'danger', onConfirm }) {
+  pendingDeleteConfirmAction = onConfirm || null;
+
+  const titleEl = document.getElementById('delete-confirm-title');
+  const msgEl = document.getElementById('delete-confirm-message');
+  const itemBox = document.getElementById('delete-confirm-item-box');
+  const iconWrap = document.getElementById('delete-confirm-icon-wrap');
+  const iconEl = document.getElementById('delete-confirm-icon');
+  const okBtn = document.getElementById('delete-confirm-ok-btn');
+
+  if (titleEl) titleEl.textContent = title || 'បញ្ជាក់ការលុបទិន្នន័យ';
+  if (msgEl) msgEl.textContent = message || 'តើបងពិតជាចង់លុបទិន្នន័យនេះមែនទេ?';
+
+  if (itemBox) {
+    if (itemName && itemName.trim()) {
+      itemBox.textContent = itemName.trim();
+      itemBox.classList.remove('hidden');
+    } else {
+      itemBox.classList.add('hidden');
+    }
+  }
+
+  if (variant === 'warning') {
+    if (iconWrap) iconWrap.className = 'w-16 h-16 mx-auto mb-3 rounded-full bg-amber-50 text-amber-500 flex items-center justify-center text-2xl shadow-inner border border-amber-200';
+    if (iconEl) iconEl.className = 'fa-solid fa-triangle-exclamation';
+    if (itemBox) itemBox.className = 'mb-5 px-3.5 py-2.5 bg-amber-50/80 border border-amber-200 rounded-2xl text-sm font-bold text-amber-900 break-words';
+    if (okBtn) {
+      okBtn.className = 'flex-1 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-xs shadow-md shadow-amber-200 transition flex items-center justify-center gap-1.5 cursor-pointer';
+      okBtn.innerHTML = `<i class="fa-solid fa-check"></i> <span>${escapeHtml(confirmText)}</span>`;
+    }
+  } else {
+    if (iconWrap) iconWrap.className = 'w-16 h-16 mx-auto mb-3 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center text-2xl shadow-inner border border-rose-100';
+    if (iconEl) iconEl.className = 'fa-solid fa-trash-can';
+    if (itemBox) itemBox.className = 'mb-5 px-3.5 py-2.5 bg-rose-50/70 border border-rose-200 rounded-2xl text-sm font-bold text-rose-800 break-words';
+    if (okBtn) {
+      okBtn.className = 'flex-1 py-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-pink-600 hover:from-rose-600 hover:to-pink-700 text-white font-bold text-xs shadow-md shadow-rose-200 transition flex items-center justify-center gap-1.5 cursor-pointer';
+      okBtn.innerHTML = `<i class="fa-solid fa-trash-can"></i> <span>${escapeHtml(confirmText)}</span>`;
+    }
+  }
+
+  const modal = document.getElementById('delete-confirm-modal');
+  if (modal) {
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+}
+
+function closeDeleteConfirmModal() {
+  pendingDeleteConfirmAction = null;
+  const modal = document.getElementById('delete-confirm-modal');
+  if (modal) {
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+  }
 }
 
 // ==========================================
