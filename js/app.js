@@ -1635,6 +1635,63 @@ function populateInvLocationFilter(selectedValue = 'all') {
   }
 }
 
+function filterInvitationsByCard(cardType) {
+  const statusEl = document.getElementById('inv-status-filter');
+  const debtEl = document.getElementById('inv-debt-filter');
+
+  if (cardType === 'all') {
+    if (statusEl) statusEl.value = 'all';
+    if (debtEl) debtEl.value = 'all';
+  } else if (cardType === 'invited') {
+    if (statusEl) statusEl.value = '__invited__';
+    if (debtEl) debtEl.value = 'all';
+  } else if (cardType === 'not-invited') {
+    if (statusEl) statusEl.value = 'មិនទាន់ផ្ញើ';
+    if (debtEl) debtEl.value = 'all';
+  } else if (cardType === 'owe-me') {
+    if (statusEl) statusEl.value = 'all';
+    if (debtEl) debtEl.value = 'ជំពាក់ដៃខ្ញុំ';
+  } else if (cardType === 'seen') {
+    if (statusEl) statusEl.value = 'ចូលមើល';
+    if (debtEl) debtEl.value = 'all';
+  } else if (cardType === 'seen-no-reply') {
+    if (statusEl) statusEl.value = 'ចូលមើលហើយមិនតប';
+    if (debtEl) debtEl.value = 'all';
+  } else if (cardType === 'unseen') {
+    if (statusEl) statusEl.value = 'មិនចូលមើល';
+    if (debtEl) debtEl.value = 'all';
+  }
+
+  renderInvitationsTable();
+}
+
+function updateInvCardHighlights(statusFilter, debtFilter) {
+  const cardIds = [
+    'inv-card-all', 'inv-card-invited', 'inv-card-not-invited',
+    'inv-card-owe-me', 'inv-card-seen', 'inv-card-seen-no-reply', 'inv-card-unseen'
+  ];
+  cardIds.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('ring-2', 'ring-pink-500', 'ring-teal-500', 'ring-orange-500', 'ring-indigo-500', 'ring-emerald-500', 'ring-amber-500', 'ring-rose-500');
+  });
+
+  if (debtFilter === 'ជំពាក់ដៃខ្ញុំ' && statusFilter === 'all') {
+    document.getElementById('inv-card-owe-me')?.classList.add('ring-2', 'ring-indigo-500');
+  } else if (statusFilter === '__invited__') {
+    document.getElementById('inv-card-invited')?.classList.add('ring-2', 'ring-teal-500');
+  } else if (statusFilter === 'មិនទាន់ផ្ញើ') {
+    document.getElementById('inv-card-not-invited')?.classList.add('ring-2', 'ring-orange-500');
+  } else if (statusFilter === 'ចូលមើល') {
+    document.getElementById('inv-card-seen')?.classList.add('ring-2', 'ring-emerald-500');
+  } else if (statusFilter === 'ចូលមើលហើយមិនតប') {
+    document.getElementById('inv-card-seen-no-reply')?.classList.add('ring-2', 'ring-amber-500');
+  } else if (statusFilter === 'មិនចូលមើល') {
+    document.getElementById('inv-card-unseen')?.classList.add('ring-2', 'ring-rose-500');
+  } else if (statusFilter === 'all' && debtFilter === 'all') {
+    document.getElementById('inv-card-all')?.classList.add('ring-2', 'ring-pink-500');
+  }
+}
+
 function renderInvitationsTable() {
   const tbody = document.getElementById('invitations-table-body');
   if (!tbody) return;
@@ -1650,22 +1707,30 @@ function renderInvitationsTable() {
 
   // Calculate summary metrics
   const totalCount = state.invitations.length;
+  const notInvitedCount = state.invitations.filter(i => !i.response_status || i.response_status === 'មិនទាន់ផ្ញើ').length;
+  const invitedCount = totalCount - notInvitedCount;
   const oweMeCount = state.invitations.filter(i => (i.debt_status || '') === 'ជំពាក់ដៃខ្ញុំ').length;
   const seenCount = state.invitations.filter(i => (i.response_status || '') === 'ចូលមើល').length;
   const seenNoReplyCount = state.invitations.filter(i => (i.response_status || '') === 'ចូលមើលហើយមិនតប').length;
   const unseenCount = state.invitations.filter(i => (i.response_status || '') === 'មិនចូលមើល').length;
 
   const totalEl = document.getElementById('inv-count-total');
+  const invitedEl = document.getElementById('inv-count-invited');
+  const notInvitedEl = document.getElementById('inv-count-not-invited');
   const oweMeEl = document.getElementById('inv-count-owe-me');
   const seenEl = document.getElementById('inv-count-seen');
   const seenNoReplyEl = document.getElementById('inv-count-seen-no-reply');
   const unseenEl = document.getElementById('inv-count-unseen');
 
   if (totalEl) totalEl.textContent = totalCount;
+  if (invitedEl) invitedEl.textContent = invitedCount;
+  if (notInvitedEl) notInvitedEl.textContent = notInvitedCount;
   if (oweMeEl) oweMeEl.textContent = oweMeCount;
   if (seenEl) seenEl.textContent = seenCount;
   if (seenNoReplyEl) seenNoReplyEl.textContent = seenNoReplyCount;
   if (unseenEl) unseenEl.textContent = unseenCount;
+
+  updateInvCardHighlights(statusFilter, debtFilter);
 
   // Filter list
   const effectiveLocFilter = locSelect?.value || 'all';
@@ -1673,7 +1738,9 @@ function renderInvitationsTable() {
     const matchSearch = String(i.guest_name || '').toLowerCase().includes(searchQuery) ||
                         String(i.address || '').toLowerCase().includes(searchQuery) ||
                         String(i.note || '').toLowerCase().includes(searchQuery);
-    const matchStatus = statusFilter === 'all' || (i.response_status || '') === statusFilter;
+    const respStatus = i.response_status || 'មិនទាន់ផ្ញើ';
+    const matchStatus = statusFilter === 'all' ||
+                        (statusFilter === '__invited__' ? respStatus !== 'មិនទាន់ផ្ញើ' : respStatus === statusFilter);
     const matchVia = viaFilter === 'all' || (i.invite_via || '') === viaFilter;
     const matchDebt = debtFilter === 'all' || (i.debt_status || '') === debtFilter;
     const addrKey = normalizeInvLocationKey(i.address);
@@ -1803,7 +1870,9 @@ function getInvResponseDropdown(id, currentStatus) {
   const status = currentStatus || 'មិនទាន់ផ្ញើ';
   let colorClass = 'bg-gray-50 border-gray-200 text-gray-700';
 
-  if (status === 'ចូលមើល') {
+  if (status === 'ហៅរួច') {
+    colorClass = 'bg-sky-50 border-sky-300 text-sky-800 font-bold';
+  } else if (status === 'ចូលមើល') {
     colorClass = 'bg-emerald-50 border-emerald-300 text-emerald-800 font-bold';
   } else if (status === 'មិនចូលមើល') {
     colorClass = 'bg-rose-50 border-rose-300 text-rose-800 font-bold';
@@ -1818,6 +1887,7 @@ function getInvResponseDropdown(id, currentStatus) {
   return `
     <select onchange="updateInvitationStatus('${id}', this.value)" class="text-xs font-bold rounded-xl border px-2.5 py-1 transition focus:outline-none focus:ring-2 focus:ring-pink-500 cursor-pointer ${colorClass}">
       <option value="មិនទាន់ផ្ញើ" ${status === 'មិនទាន់ផ្ញើ' ? 'selected' : ''}>⏳ មិនទាន់ផ្ញើ</option>
+      <option value="ហៅរួច" ${status === 'ហៅរួច' ? 'selected' : ''}>📨 ហៅរួច</option>
       <option value="ចូលមើល" ${status === 'ចូលមើល' ? 'selected' : ''}>👁️ ចូលមើល</option>
       <option value="មិនចូលមើល" ${status === 'មិនចូលមើល' ? 'selected' : ''}>🙈 មិនចូលមើល</option>
       <option value="ចូលមើលហើយមិនតប" ${status === 'ចូលមើលហើយមិនតប' ? 'selected' : ''}>🤐 ចូលមើលហើយមិនតប</option>

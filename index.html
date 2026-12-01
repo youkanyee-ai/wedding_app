@@ -377,29 +377,43 @@
           </div>
         </div>
 
-        <!-- Metric Summary Cards for Invitations -->
-        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 sm:gap-3.5">
-          <div class="bg-white p-3 sm:p-4 rounded-2xl border border-pink-100 shadow-xs">
+        <!-- Metric Summary Cards for Invitations (Clickable Filters) -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 sm:gap-3">
+          <div id="inv-card-all" onclick="filterInvitationsByCard('all')" class="bg-white p-3 sm:p-3.5 rounded-2xl border border-pink-100 shadow-xs cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition">
             <div class="text-[11px] font-bold text-gray-500 uppercase">ភ្ញៀវសរុប</div>
             <div class="text-xl sm:text-2xl font-extrabold text-pink-600 mt-1" id="inv-count-total">0</div>
             <div class="text-[10px] text-gray-400 mt-0.5">ត្រៀមហៅទាំងអស់</div>
           </div>
-          <div class="bg-white p-3 sm:p-4 rounded-2xl border border-indigo-100 shadow-xs">
+          <div id="inv-card-invited" onclick="filterInvitationsByCard('invited')" class="bg-gradient-to-br from-teal-50/70 to-white p-3 sm:p-3.5 rounded-2xl border border-teal-200 shadow-xs cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition">
+            <div class="text-[11px] font-bold text-teal-700 uppercase flex items-center gap-1">
+              <span>✅ ហៅរួចហើយ</span>
+            </div>
+            <div class="text-xl sm:text-2xl font-extrabold text-teal-600 mt-1" id="inv-count-invited">0</div>
+            <div class="text-[10px] text-teal-600 mt-0.5">បានផ្ញើធៀប / ហៅរួច</div>
+          </div>
+          <div id="inv-card-not-invited" onclick="filterInvitationsByCard('not-invited')" class="bg-gradient-to-br from-orange-50/70 to-white p-3 sm:p-3.5 rounded-2xl border border-orange-200 shadow-xs cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition">
+            <div class="text-[11px] font-bold text-orange-700 uppercase flex items-center gap-1">
+              <span>⏳ មិនទាន់ហៅ</span>
+            </div>
+            <div class="text-xl sm:text-2xl font-extrabold text-orange-600 mt-1" id="inv-count-not-invited">0</div>
+            <div class="text-[10px] text-orange-600 mt-0.5">មិនទាន់បានហៅទេ</div>
+          </div>
+          <div id="inv-card-owe-me" onclick="filterInvitationsByCard('owe-me')" class="bg-white p-3 sm:p-3.5 rounded-2xl border border-indigo-100 shadow-xs cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition">
             <div class="text-[11px] font-bold text-gray-500 uppercase">ជំពាក់ដៃខ្ញុំ</div>
             <div class="text-xl sm:text-2xl font-extrabold text-indigo-600 mt-1" id="inv-count-owe-me">0</div>
             <div class="text-[10px] text-indigo-500 mt-0.5">ធ្លាប់ចងដៃគេ</div>
           </div>
-          <div class="bg-white p-3 sm:p-4 rounded-2xl border border-emerald-100 shadow-xs">
+          <div id="inv-card-seen" onclick="filterInvitationsByCard('seen')" class="bg-white p-3 sm:p-3.5 rounded-2xl border border-emerald-100 shadow-xs cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition">
             <div class="text-[11px] font-bold text-gray-500 uppercase">ចូលមើល</div>
             <div class="text-xl sm:text-2xl font-extrabold text-emerald-600 mt-1" id="inv-count-seen">0</div>
             <div class="text-[10px] text-emerald-500 mt-0.5">បានបើកមើលធៀប</div>
           </div>
-          <div class="bg-white p-3 sm:p-4 rounded-2xl border border-amber-100 shadow-xs">
+          <div id="inv-card-seen-no-reply" onclick="filterInvitationsByCard('seen-no-reply')" class="bg-white p-3 sm:p-3.5 rounded-2xl border border-amber-100 shadow-xs cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition">
             <div class="text-[11px] font-bold text-gray-500 uppercase">ចូលមើលមិនតប</div>
             <div class="text-xl sm:text-2xl font-extrabold text-amber-600 mt-1" id="inv-count-seen-no-reply">0</div>
             <div class="text-[10px] text-amber-600 mt-0.5">ឃើញតែមិនទាន់តប</div>
           </div>
-          <div class="col-span-2 sm:col-span-1 bg-white p-3 sm:p-4 rounded-2xl border border-rose-100 shadow-xs">
+          <div id="inv-card-unseen" onclick="filterInvitationsByCard('unseen')" class="col-span-2 sm:col-span-1 bg-white p-3 sm:p-3.5 rounded-2xl border border-rose-100 shadow-xs cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition">
             <div class="text-[11px] font-bold text-gray-500 uppercase">មិនចូលមើល</div>
             <div class="text-xl sm:text-2xl font-extrabold text-rose-600 mt-1" id="inv-count-unseen">0</div>
             <div class="text-[10px] text-rose-500 mt-0.5">មិនទាន់បានបើក</div>
@@ -418,12 +432,14 @@
             <!-- Filter by Response Status -->
             <select id="inv-status-filter" class="w-full sm:w-auto px-3 py-2 rounded-xl border border-gray-200 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-pink-500">
               <option value="all">ស្ថានភាពឆ្លើយតបទាំងអស់</option>
-              <option value="ចូលមើល">ចូលមើល (Seen)</option>
-              <option value="មិនចូលមើល">មិនចូលមើល (Unseen)</option>
-              <option value="ចូលមើលហើយមិនតប">ចូលមើលហើយមិនតប</option>
-              <option value="បានតប/មក">បានតប/មក (Attending)</option>
-              <option value="បានតប/មិនមក">បានតប/មិនមក (Declined)</option>
-              <option value="មិនទាន់ផ្ញើ">មិនទាន់ផ្ញើ (Not Sent)</option>
+              <option value="__invited__">✅ ហៅរួចហើយទាំងអស់ (Invited)</option>
+              <option value="មិនទាន់ផ្ញើ">⏳ មិនទាន់ផ្ញើ / មិនទាន់ហៅ</option>
+              <option value="ហៅរួច">📨 ហៅរួច (Invited / ផ្ទាល់)</option>
+              <option value="ចូលមើល">👁️ ចូលមើល (Seen)</option>
+              <option value="មិនចូលមើល">🙈 មិនចូលមើល (Unseen)</option>
+              <option value="ចូលមើលហើយមិនតប">🤐 ចូលមើលហើយមិនតប</option>
+              <option value="បានតប/មក">🎉 បានតប/មក (Attending)</option>
+              <option value="បានតប/មិនមក">❌ បានតប/មិនមក (Declined)</option>
             </select>
 
             <!-- Filter by Invited Via -->
@@ -1415,12 +1431,13 @@
             ស្ថានភាពឆ្លើយតប (Response Status)
           </label>
           <select id="inv-response-status" class="w-full px-3 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-pink-500 text-sm bg-white font-semibold text-pink-700">
-            <option value="មិនទាន់ផ្ញើ">មិនទាន់ផ្ញើ (Not Sent)</option>
-            <option value="ចូលមើល" selected>ចូលមើល (Seen / Viewed)</option>
-            <option value="មិនចូលមើល">មិនចូលមើល (Not Seen / Unopened)</option>
-            <option value="ចូលមើលហើយមិនតប">ចូលមើលហើយមិនតប (Seen, No Reply)</option>
-            <option value="បានតប/មក">បានតប/មក (Attending)</option>
-            <option value="បានតប/មិនមក">បានតប/មិនមក (Declined)</option>
+            <option value="មិនទាន់ផ្ញើ">⏳ មិនទាន់ផ្ញើ / មិនទាន់ហៅ (Not Sent)</option>
+            <option value="ហៅរួច">📨 ហៅរួច (Invited / ផ្ទាល់)</option>
+            <option value="ចូលមើល" selected>👁️ ចូលមើល (Seen / Viewed)</option>
+            <option value="មិនចូលមើល">🙈 មិនចូលមើល (Not Seen / Unopened)</option>
+            <option value="ចូលមើលហើយមិនតប">🤐 ចូលមើលហើយមិនតប (Seen, No Reply)</option>
+            <option value="បានតប/មក">🎉 បានតប/មក (Attending)</option>
+            <option value="បានតប/មិនមក">❌ បានតប/មិនមក (Declined)</option>
           </select>
         </div>
 
