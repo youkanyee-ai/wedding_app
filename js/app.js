@@ -38,7 +38,11 @@ const state = {
   editingGiftId: null,
   editingExpenseId: null,
   editingInvitationId: null,
-  activeLocationTypeToAdd: 'Province'
+  activeLocationTypeToAdd: 'Province',
+  invPage: 1,
+  invPageSize: 15,
+  giftPage: 1,
+  giftPageSize: 15
 };
 
 // Seed Cambodian Administrative Data (Default fallback for seamless offline/initial cascading)
@@ -1309,17 +1313,26 @@ function renderGiftsTable() {
   document.getElementById('gift-filter-count').textContent = `បង្ហាញ ${filtered.length} នៃចំណងដៃសរុប ${state.gifts.length}`;
 
   const mobileList = document.getElementById('gifts-mobile-list');
+  const paginationEl = document.getElementById('gifts-pagination');
 
   if (filtered.length === 0) {
     tbody.innerHTML = '<tr><td colspan="8" class="px-4 py-8 text-center text-gray-400">មិនមានទិន្នន័យត្រូវនឹងការស្វែងរកទេ</td></tr>';
     if (mobileList) mobileList.innerHTML = '<div class="p-6 text-center text-gray-400 text-sm">មិនមានទិន្នន័យត្រូវនឹងការស្វែងរកទេ</div>';
+    if (paginationEl) paginationEl.innerHTML = '';
     return;
   }
 
+  const pageSize = state.giftPageSize === 'all' ? filtered.length : (Number(state.giftPageSize) || 15);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  if (state.giftPage > totalPages) state.giftPage = totalPages;
+  if (state.giftPage < 1) state.giftPage = 1;
+  const startIndex = (state.giftPage - 1) * pageSize;
+  const pageItems = filtered.slice(startIndex, startIndex + pageSize);
+
   // 1. Render Desktop Table Rows
-  tbody.innerHTML = filtered.map((g, idx) => `
+  tbody.innerHTML = pageItems.map((g, idx) => `
     <tr class="border-b hover:bg-pink-50/40 transition">
-      <td class="px-4 py-3 text-sm text-gray-400">${idx + 1}</td>
+      <td class="px-4 py-3 text-sm text-gray-400">${startIndex + idx + 1}</td>
       <td class="px-4 py-3">
         <div class="flex items-center gap-1.5 flex-wrap">
           <span class="font-semibold text-gray-800">${escapeHtml(g.guest_name)}</span>
@@ -1357,7 +1370,7 @@ function renderGiftsTable() {
 
   // 2. Render Mobile Responsive Cards
   if (mobileList) {
-    mobileList.innerHTML = filtered.map(g => `
+    mobileList.innerHTML = pageItems.map(g => `
       <div class="p-4 hover:bg-pink-50/30 transition border-b border-gray-100 last:border-b-0 space-y-2.5">
         <div class="flex items-start justify-between gap-2">
           <div class="flex-1 min-w-0">
@@ -1413,6 +1426,15 @@ function renderGiftsTable() {
       </div>
     `).join('');
   }
+
+  renderPaginationBar({
+    containerId: 'gifts-pagination',
+    currentPage: state.giftPage,
+    pageSize: state.giftPageSize,
+    totalItems: filtered.length,
+    onPageChangeName: 'setGiftPage',
+    onPageSizeChangeName: 'setGiftPageSize'
+  });
 }
 
 function renderExpensesTable() {
@@ -1648,6 +1670,7 @@ function populateInvLocationFilter(selectedValue = 'all') {
 }
 
 function filterInvitationsByCard(cardType) {
+  state.invPage = 1;
   const statusEl = document.getElementById('inv-status-filter');
   const debtEl = document.getElementById('inv-debt-filter');
 
@@ -1739,6 +1762,7 @@ function findDuplicateInvitations(name, excludeId = null) {
 
 function toggleInvDuplicatesFilter() {
   state.showInvDuplicatesOnly = !state.showInvDuplicatesOnly;
+  state.invPage = 1;
   const btn = document.getElementById('inv-dup-check-btn');
   if (btn) {
     if (state.showInvDuplicatesOnly) {
@@ -1859,6 +1883,7 @@ function renderInvitationsTable() {
   }
 
   const mobileList = document.getElementById('invitations-mobile-list');
+  const paginationEl = document.getElementById('invitations-pagination');
 
   if (filtered.length === 0) {
     const emptyMsg = state.showInvDuplicatesOnly
@@ -1866,15 +1891,23 @@ function renderInvitationsTable() {
       : 'មិនទាន់មានទិន្នន័យភ្ញៀវត្រៀមហៅនៅឡើយទេ';
     tbody.innerHTML = `<tr><td colspan="8" class="px-4 py-8 text-center text-gray-400">${emptyMsg}</td></tr>`;
     if (mobileList) mobileList.innerHTML = `<div class="p-6 text-center text-gray-400 text-sm">${emptyMsg}</div>`;
+    if (paginationEl) paginationEl.innerHTML = '';
     return;
   }
 
+  const pageSize = state.invPageSize === 'all' ? filtered.length : (Number(state.invPageSize) || 15);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  if (state.invPage > totalPages) state.invPage = totalPages;
+  if (state.invPage < 1) state.invPage = 1;
+  const startIndex = (state.invPage - 1) * pageSize;
+  const pageItems = filtered.slice(startIndex, startIndex + pageSize);
+
   // 1. Desktop Rows
-  tbody.innerHTML = filtered.map((inv, idx) => {
+  tbody.innerHTML = pageItems.map((inv, idx) => {
     const isDup = duplicateIdSet.has(String(inv.id));
     return `
     <tr class="border-b hover:bg-pink-50/30 transition ${isDup ? 'bg-amber-50/40' : ''}">
-      <td class="px-4 py-3 text-sm text-gray-400">${idx + 1}</td>
+      <td class="px-4 py-3 text-sm text-gray-400">${startIndex + idx + 1}</td>
       <td class="px-4 py-3 font-bold text-gray-900">
         <div class="flex items-center gap-1.5 flex-wrap">
           <span>${escapeHtml(inv.guest_name)}</span>
@@ -1909,7 +1942,7 @@ function renderInvitationsTable() {
 
   // 2. Mobile Cards
   if (mobileList) {
-    mobileList.innerHTML = filtered.map(inv => {
+    mobileList.innerHTML = pageItems.map(inv => {
       const isDup = duplicateIdSet.has(String(inv.id));
       return `
       <div class="p-4 hover:bg-pink-50/20 transition border-b border-gray-100 last:border-b-0 space-y-2.5 ${isDup ? 'bg-amber-50/40' : ''}">
@@ -1958,6 +1991,112 @@ function renderInvitationsTable() {
     `;
     }).join('');
   }
+
+  renderPaginationBar({
+    containerId: 'invitations-pagination',
+    currentPage: state.invPage,
+    pageSize: state.invPageSize,
+    totalItems: filtered.length,
+    onPageChangeName: 'setInvPage',
+    onPageSizeChangeName: 'setInvPageSize'
+  });
+}
+
+function setInvPage(page) {
+  state.invPage = page;
+  renderInvitationsTable();
+}
+
+function setInvPageSize(size) {
+  state.invPageSize = size === 'all' ? 'all' : (Number(size) || 15);
+  state.invPage = 1;
+  renderInvitationsTable();
+}
+
+function setGiftPage(page) {
+  state.giftPage = page;
+  renderGiftsTable();
+}
+
+function setGiftPageSize(size) {
+  state.giftPageSize = size === 'all' ? 'all' : (Number(size) || 15);
+  state.giftPage = 1;
+  renderGiftsTable();
+}
+
+function renderPaginationBar({ containerId, currentPage, pageSize, totalItems, onPageChangeName, onPageSizeChangeName }) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+
+  if (totalItems === 0) {
+    el.innerHTML = '';
+    return;
+  }
+
+  const effSize = pageSize === 'all' ? totalItems : (Number(pageSize) || 15);
+  const totalPages = Math.max(1, Math.ceil(totalItems / effSize));
+  const safePage = Math.min(Math.max(1, currentPage), totalPages);
+  const startItem = (safePage - 1) * effSize + 1;
+  const endItem = Math.min(totalItems, safePage * effSize);
+
+  // Build page numbers with ellipsis for many pages
+  const pages = [];
+  if (totalPages <= 7) {
+    for (let p = 1; p <= totalPages; p++) pages.push(p);
+  } else {
+    pages.push(1);
+    if (safePage > 3) pages.push('...');
+    const start = Math.max(2, safePage - 1);
+    const end = Math.min(totalPages - 1, safePage + 1);
+    for (let p = start; p <= end; p++) pages.push(p);
+    if (safePage < totalPages - 2) pages.push('...');
+    pages.push(totalPages);
+  }
+
+  const pageButtonsHtml = pages.map(p => {
+    if (p === '...') {
+      return '<span class="px-2 py-1 text-xs text-gray-400">...</span>';
+    }
+    const isActive = p === safePage;
+    return `
+      <button type="button" onclick="${onPageChangeName}(${p})"
+        class="min-w-[32px] h-8 px-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+          isActive
+            ? 'bg-gradient-to-r from-pink-600 to-rose-500 text-white shadow-sm shadow-pink-200'
+            : 'bg-white border border-gray-200 text-gray-700 hover:bg-pink-50 hover:border-pink-300'
+        }">
+        ${p}
+      </button>
+    `;
+  }).join('');
+
+  el.innerHTML = `
+    <div class="flex items-center gap-2 text-xs text-gray-600">
+      <span>បង្ហាញ <strong class="text-gray-900">${startItem}–${endItem}</strong> នៃ <strong class="text-pink-600">${totalItems}</strong></span>
+      <select onchange="${onPageSizeChangeName}(this.value)" class="px-2 py-1 rounded-lg border border-gray-200 bg-white text-xs font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-pink-500 cursor-pointer">
+        <option value="15" ${String(pageSize) === '15' ? 'selected' : ''}>15 / ទំព័រ</option>
+        <option value="30" ${String(pageSize) === '30' ? 'selected' : ''}>30 / ទំព័រ</option>
+        <option value="50" ${String(pageSize) === '50' ? 'selected' : ''}>50 / ទំព័រ</option>
+        <option value="all" ${String(pageSize) === 'all' ? 'selected' : ''}>ទាំងអស់</option>
+      </select>
+    </div>
+
+    <div class="flex items-center gap-1 flex-wrap justify-center">
+      <button type="button" onclick="${onPageChangeName}(${safePage - 1})" ${safePage <= 1 ? 'disabled' : ''}
+        class="px-2.5 h-8 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-pink-50 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer flex items-center gap-1">
+        <i class="fa-solid fa-chevron-left text-[10px]"></i>
+        <span class="hidden sm:inline">មុន</span>
+      </button>
+
+      ${pageButtonsHtml}
+
+      <button type="button" onclick="${onPageChangeName}(${safePage + 1})" ${safePage >= totalPages ? 'disabled' : ''}
+        class="px-2.5 h-8 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-pink-50 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer flex items-center gap-1">
+        <span class="hidden sm:inline">បន្ទាប់</span>
+        <i class="fa-solid fa-chevron-right text-[10px]"></i>
+      </button>
+    </div>
+  `;
 }
 
 function getInvDebtBadge(status) {
@@ -3062,13 +3201,13 @@ function initEventListeners() {
 
   // Search & Filter Events
   const giftSearch = document.getElementById('gift-search-input');
-  if (giftSearch) giftSearch.addEventListener('input', renderGiftsTable);
+  if (giftSearch) giftSearch.addEventListener('input', () => { state.giftPage = 1; renderGiftsTable(); });
   const giftStatusFilter = document.getElementById('gift-status-filter');
-  if (giftStatusFilter) giftStatusFilter.addEventListener('change', renderGiftsTable);
+  if (giftStatusFilter) giftStatusFilter.addEventListener('change', () => { state.giftPage = 1; renderGiftsTable(); });
   const giftCurrFilter = document.getElementById('gift-currency-filter');
-  if (giftCurrFilter) giftCurrFilter.addEventListener('change', renderGiftsTable);
+  if (giftCurrFilter) giftCurrFilter.addEventListener('change', () => { state.giftPage = 1; renderGiftsTable(); });
   const giftSideFilter = document.getElementById('gift-side-filter');
-  if (giftSideFilter) giftSideFilter.addEventListener('change', renderGiftsTable);
+  if (giftSideFilter) giftSideFilter.addEventListener('change', () => { state.giftPage = 1; renderGiftsTable(); });
 
   const expSearch = document.getElementById('expense-search-input');
   if (expSearch) expSearch.addEventListener('input', renderExpensesTable);
@@ -3085,15 +3224,15 @@ function initEventListeners() {
   if (invNameInput) invNameInput.addEventListener('input', checkInvDuplicateLive);
 
   const invSearch = document.getElementById('inv-search-input');
-  if (invSearch) invSearch.addEventListener('input', renderInvitationsTable);
+  if (invSearch) invSearch.addEventListener('input', () => { state.invPage = 1; renderInvitationsTable(); });
   const invStatusFilter = document.getElementById('inv-status-filter');
-  if (invStatusFilter) invStatusFilter.addEventListener('change', renderInvitationsTable);
+  if (invStatusFilter) invStatusFilter.addEventListener('change', () => { state.invPage = 1; renderInvitationsTable(); });
   const invViaFilter = document.getElementById('inv-via-filter');
-  if (invViaFilter) invViaFilter.addEventListener('change', renderInvitationsTable);
+  if (invViaFilter) invViaFilter.addEventListener('change', () => { state.invPage = 1; renderInvitationsTable(); });
   const invDebtFilter = document.getElementById('inv-debt-filter');
-  if (invDebtFilter) invDebtFilter.addEventListener('change', renderInvitationsTable);
+  if (invDebtFilter) invDebtFilter.addEventListener('change', () => { state.invPage = 1; renderInvitationsTable(); });
   const invLocationFilter = document.getElementById('inv-location-filter');
-  if (invLocationFilter) invLocationFilter.addEventListener('change', renderInvitationsTable);
+  if (invLocationFilter) invLocationFilter.addEventListener('change', () => { state.invPage = 1; renderInvitationsTable(); });
 
   // Modal Form for Adding Location
   const locForm = document.getElementById('location-form');
