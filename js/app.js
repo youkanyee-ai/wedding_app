@@ -2023,6 +2023,27 @@ function getInvResponseDropdown(id, currentStatus) {
 // INVITATION ADDRESS PICKER & SUGGESTIONS
 // ==========================================
 
+function removeSavedAddress(addr) {
+  let saved = [];
+  try {
+    saved = JSON.parse(localStorage.getItem('wedding_saved_addresses') || '[]');
+  } catch (e) {}
+  saved = saved.filter(item => item !== addr);
+  localStorage.setItem('wedding_saved_addresses', JSON.stringify(saved));
+
+  let hiddenPresets = [];
+  try {
+    hiddenPresets = JSON.parse(localStorage.getItem('wedding_hidden_preset_addresses') || '[]');
+  } catch (e) {}
+  if (!hiddenPresets.includes(addr)) {
+    hiddenPresets.push(addr);
+    localStorage.setItem('wedding_hidden_preset_addresses', JSON.stringify(hiddenPresets));
+  }
+
+  initAddressSuggestions();
+  showToast(`បានលុប "${addr}" ចេញពីបញ្ជីទីតាំងរហ័ស`, 'info');
+}
+
 function initAddressSuggestions() {
   const datalist = document.getElementById('inv-address-datalist');
   const quickContainer = document.getElementById('inv-quick-addresses');
@@ -2033,7 +2054,14 @@ function initAddressSuggestions() {
     saved = JSON.parse(localStorage.getItem('wedding_saved_addresses') || '[]');
   } catch(e) {}
 
-  const defaultPresets = ['រាជធានីភ្នំពេញ', 'ពោធិ៍សាត់', 'បាត់ដំបង', 'សៀមរាប', 'កំពង់ចាម', 'កណ្តាល'];
+  let hiddenPresets = [];
+  try {
+    hiddenPresets = JSON.parse(localStorage.getItem('wedding_hidden_preset_addresses') || '[]');
+  } catch(e) {}
+
+  const defaultPresets = ['រាជធានីភ្នំពេញ', 'ពោធិ៍សាត់', 'បាត់ដំបង', 'សៀមរាប', 'កំពង់ចាម', 'កណ្តាល']
+    .filter(p => !hiddenPresets.includes(p));
+
   const allAddresses = Array.from(new Set([
     ...saved,
     ...(state.locations ? state.locations.filter(l => l.type === 'Province').map(p => p.name_kh) : []),
@@ -2051,39 +2079,74 @@ function initAddressSuggestions() {
     });
   }
 
-  // 2. Populate Quick Chips in Form
+  // 2. Populate Quick Chips in Form (with Delete [x] button)
   if (quickContainer) {
     quickContainer.innerHTML = '';
-    const topChips = Array.from(new Set([...saved, ...defaultPresets])).slice(0, 6);
+    const topChips = Array.from(new Set([...saved, ...defaultPresets])).slice(0, 12);
     topChips.forEach(chip => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'px-2 py-0.5 bg-gray-100 hover:bg-pink-100 hover:text-pink-700 text-gray-600 rounded-lg text-[11px] font-medium transition cursor-pointer flex items-center gap-1';
-      btn.innerHTML = `<i class="fa-solid fa-location-dot text-[9px] text-pink-500"></i> ${escapeHtml(chip)}`;
-      btn.onclick = () => {
+      const pill = document.createElement('div');
+      pill.className = 'inline-flex items-center bg-gray-100 hover:bg-pink-50 border border-gray-200/80 rounded-lg overflow-hidden text-[11px] font-medium text-gray-700 transition';
+
+      const selectBtn = document.createElement('button');
+      selectBtn.type = 'button';
+      selectBtn.className = 'pl-2 pr-1.5 py-0.5 hover:text-pink-700 cursor-pointer flex items-center gap-1';
+      selectBtn.innerHTML = `<i class="fa-solid fa-location-dot text-[9px] text-pink-500"></i> <span>${escapeHtml(chip)}</span>`;
+      selectBtn.onclick = () => {
         const invAddr = document.getElementById('inv-address');
         if (invAddr) {
           invAddr.value = chip;
           showToast(`បានជ្រើសរើស "${chip}"`, 'info');
         }
       };
-      quickContainer.appendChild(btn);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.title = 'លុបទីតាំងនេះចេញ';
+      delBtn.className = 'px-1.5 py-0.5 text-gray-400 hover:text-rose-600 hover:bg-rose-100/70 border-l border-gray-200/80 cursor-pointer transition';
+      delBtn.innerHTML = '<i class="fa-solid fa-xmark text-[10px]"></i>';
+      delBtn.onclick = (e) => {
+        e.stopPropagation();
+        removeSavedAddress(chip);
+      };
+
+      pill.appendChild(selectBtn);
+      pill.appendChild(delBtn);
+      quickContainer.appendChild(pill);
     });
   }
 
-  // 3. Populate History in Picker Modal
+  // 3. Populate History in Picker Modal (with Delete [x] button)
   if (modalHistoryContainer) {
     modalHistoryContainer.innerHTML = '';
-    const historyList = Array.from(new Set([...saved, ...defaultPresets])).slice(0, 16);
+    const historyList = Array.from(new Set([...saved, ...defaultPresets])).slice(0, 20);
+    if (historyList.length === 0) {
+      modalHistoryContainer.innerHTML = '<span class="text-xs text-gray-400 italic px-1">មិនទាន់មានទីតាំងរក្សាទុកទេ</span>';
+    }
     historyList.forEach(item => {
+      const pill = document.createElement('div');
+      pill.className = 'inline-flex items-center bg-white hover:bg-pink-50 border border-gray-200 hover:border-pink-300 rounded-lg overflow-hidden text-xs font-medium text-gray-700 transition';
+
       const badge = document.createElement('button');
       badge.type = 'button';
-      badge.className = 'px-2.5 py-1 bg-white hover:bg-pink-50 border border-gray-200 hover:border-pink-300 text-gray-700 hover:text-pink-700 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1';
-      badge.innerHTML = `<i class="fa-solid fa-check text-[10px] text-pink-500"></i> ${escapeHtml(item)}`;
+      badge.className = 'pl-2.5 pr-1.5 py-1 hover:text-pink-700 cursor-pointer flex items-center gap-1';
+      badge.innerHTML = `<i class="fa-solid fa-check text-[10px] text-pink-500"></i> <span>${escapeHtml(item)}</span>`;
       badge.onclick = () => {
         setAndSaveSelectedAddress(item);
       };
-      modalHistoryContainer.appendChild(badge);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.title = 'លុបទីតាំងនេះចេញ';
+      delBtn.className = 'px-2 py-1 text-gray-400 hover:text-rose-600 hover:bg-rose-50 border-l border-gray-200 cursor-pointer transition';
+      delBtn.innerHTML = '<i class="fa-solid fa-xmark text-[11px]"></i>';
+      delBtn.onclick = (e) => {
+        e.stopPropagation();
+        removeSavedAddress(item);
+      };
+
+      pill.appendChild(badge);
+      pill.appendChild(delBtn);
+      modalHistoryContainer.appendChild(pill);
     });
   }
 }
