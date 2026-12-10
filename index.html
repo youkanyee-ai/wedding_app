@@ -466,10 +466,17 @@
               <option value="ភ្ញៀវទូទៅ">ភ្ញៀវទូទៅ</option>
             </select>
 
-            <!-- Filter by Location (ស្រុក/ខេត្ត) -->
-            <select id="inv-location-filter" class="w-full sm:w-auto px-3 py-2 rounded-xl border border-gray-200 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-pink-500">
-              <option value="all">📍 ស្រុក/ខេត្តទាំងអស់</option>
-            </select>
+            <!-- Filter by Location (ស្រុក/ខេត្ត) + Manage Button -->
+            <div class="col-span-2 sm:col-span-1 flex items-center gap-1.5 w-full sm:w-auto">
+              <select id="inv-location-filter" class="flex-1 sm:w-auto px-3 py-2 rounded-xl border border-gray-200 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-pink-500">
+                <option value="all">📍 ស្រុក/ខេត្តទាំងអស់</option>
+              </select>
+              <button type="button" onclick="openInvLocationsManagerModal()" title="កែប្រែ ឬលុបឈ្មោះស្រុក/ខេត្ត"
+                class="px-2.5 py-2 rounded-xl border border-pink-200 bg-pink-50 hover:bg-pink-100 text-pink-700 text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer shrink-0">
+                <i class="fa-solid fa-sliders"></i>
+                <span class="hidden lg:inline">កែ/លុបខេត្ត</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1612,6 +1619,38 @@
 
       </div>
 
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- MODAL: MANAGE / MERGE / DELETE INVITATION LOCATIONS      -->
+  <!-- ======================================================== -->
+  <div id="inv-locations-manager-modal" class="hidden fixed inset-0 z-[75] items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-3xl p-6 w-full max-w-xl shadow-2xl border border-pink-100 my-auto max-h-[90vh] flex flex-col">
+      <div class="flex items-center justify-between border-b border-gray-100 pb-3 mb-4 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-2xl bg-pink-100 text-pink-600 flex items-center justify-center text-base">
+            <i class="fa-solid fa-map-location-dot"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-gray-900">គ្រប់គ្រងឈ្មោះស្រុក/ខេត្ត (Manage Locations)</h3>
+            <p class="text-[11px] text-gray-500">បង្រួមឈ្មោះខេត្តស្ទួន ឬលុបឈ្មោះទីតាំងចេញពីបញ្ជីភ្ញៀវ</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeInvLocationsManagerModal()" class="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-400 hover:text-gray-600 flex items-center justify-center transition cursor-pointer">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div id="inv-locations-manager-list" class="space-y-2.5 overflow-y-auto pr-1 flex-1">
+        <!-- Dynamically populated -->
+      </div>
+
+      <div class="flex items-center justify-end pt-3 mt-3 border-t border-gray-100 shrink-0">
+        <button type="button" onclick="closeInvLocationsManagerModal()" class="px-4 py-2 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-100 text-xs font-semibold transition cursor-pointer">
+          បិទ
+        </button>
+      </div>
     </div>
   </div>
   <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col space-y-2 pointer-events-none"></div>

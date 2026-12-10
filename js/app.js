@@ -1623,10 +1623,7 @@ function normalizeInvLocationKey(addr) {
   return String(addr || '').trim().replace(/\s+/g, '').toLowerCase();
 }
 
-function populateInvLocationFilter(selectedValue = 'all') {
-  const select = document.getElementById('inv-location-filter');
-  if (!select) return;
-
+function getInvLocationGroups() {
   const groups = new Map();
   let emptyCount = 0;
 
@@ -1645,12 +1642,10 @@ function populateInvLocationFilter(selectedValue = 'all') {
     entry.labelCounts.set(raw, (entry.labelCounts.get(raw) || 0) + 1);
   });
 
-  // Pick the most frequent (or shortest without extra spaces) label per group
   const sortedLocations = Array.from(groups.values()).map(g => {
     let bestLabel = g.label;
     let bestScore = -1;
     g.labelCounts.forEach((cnt, lbl) => {
-      // Prefer higher frequency, then fewer spaces
       const score = cnt * 100 - (lbl.match(/\s/g) || []).length;
       if (score > bestScore) {
         bestScore = score;
@@ -1659,6 +1654,15 @@ function populateInvLocationFilter(selectedValue = 'all') {
     });
     return { key: g.key, label: bestLabel, count: g.count };
   }).sort((a, b) => a.label.localeCompare(b.label, 'km'));
+
+  return { sortedLocations, emptyCount };
+}
+
+function populateInvLocationFilter(selectedValue = 'all') {
+  const select = document.getElementById('inv-location-filter');
+  if (!select) return;
+
+  const { sortedLocations, emptyCount } = getInvLocationGroups();
 
   select.innerHTML = '<option value="all">📍 ស្រុក/ខេត្តទាំងអស់</option>';
   sortedLocations.forEach(loc => {
@@ -1676,6 +1680,149 @@ function populateInvLocationFilter(selectedValue = 'all') {
     if (selectedValue === '__empty__') opt.selected = true;
     select.appendChild(opt);
   }
+}
+
+function openInvLocationsManagerModal() {
+  renderInvLocationsManagerList();
+  const modal = document.getElementById('inv-locations-manager-modal');
+  if (modal) {
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+}
+
+function closeInvLocationsManagerModal() {
+  const modal = document.getElementById('inv-locations-manager-modal');
+  if (modal) {
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+  }
+}
+
+function renderInvLocationsManagerList() {
+  const container = document.getElementById('inv-locations-manager-list');
+  if (!container) return;
+
+  const { sortedLocations } = getInvLocationGroups();
+  if (sortedLocations.length === 0) {
+    container.innerHTML = '<div class="p-6 text-center text-gray-400 text-xs">មិនទាន់មានឈ្មោះស្រុក/ខេត្តក្នុងបញ្ជីភ្ញៀវនៅឡើយទេ</div>';
+    return;
+  }
+
+  const datalistId = 'inv-loc-mgr-datalist';
+  const datalistHtml = `
+    <datalist id="${datalistId}">
+      ${sortedLocations.map(l => `<option value="${escapeHtml(l.label)}">`).join('')}
+    </datalist>
+  `;
+
+  container.innerHTML = datalistHtml + sortedLocations.map((loc, idx) => `
+    <div class="p-3 rounded-2xl bg-gray-50 border border-gray-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="w-6 h-6 rounded-lg bg-pink-100 text-pink-700 text-xs font-bold flex items-center justify-center shrink-0">${idx + 1}</span>
+        <div class="min-w-0">
+          <div class="font-bold text-gray-900 text-sm truncate">${escapeHtml(loc.label)}</div>
+          <div class="text-[11px] text-gray-500">ភ្ញៀវចំនួន <strong>${loc.count}</strong> នាក់</div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
+        <input type="text" id="loc-rename-input-${idx}" list="${datalistId}" value="${escapeHtml(loc.label)}"
+          placeholder="ប្តូរទៅឈ្មោះថ្មី..."
+          class="w-full sm:w-40 px-2.5 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-medium focus:outline-none focus:ring-2 focus:ring-pink-500">
+        <button type="button" onclick="renameOrMergeInvLocation('${loc.key}', 'loc-rename-input-${idx}')"
+          class="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition whitespace-nowrap cursor-pointer" title="ប្តូរ ឬបង្រួមចូលឈ្មោះថ្មី">
+          <i class="fa-solid fa-pen"></i> ប្តូរ
+        </button>
+        <button type="button" onclick="deleteInvLocationFromGuests('${loc.key}', '${escapeHtml(loc.label).replace(/'/g, "\\'")}', ${loc.count})"
+          class="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition whitespace-nowrap cursor-pointer" title="លុបឈ្មោះទីតាំងនេះចេញ">
+          <i class="fa-solid fa-trash-can"></i> លុប
+        </button>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function renameOrMergeInvLocation(oldKey, inputId) {
+  const input = document.getElementById(inputId);
+  const newName = input ? input.value.trim() : '';
+  if (!newName) {
+    showToast('សូមបញ្ចូលឈ្មោះទីតាំងថ្មី!', 'warning');
+    return;
+  }
+
+  const targets = state.invitations.filter(i => normalizeInvLocationKey(i.address) === oldKey);
+  if (targets.length === 0) return;
+
+  targets.forEach(inv => {
+    inv.address = newName;
+  });
+  localStorage.setItem('wedding_invitations', JSON.stringify(state.invitations));
+
+  if (state.apiUrl) {
+    showLoader(true);
+    try {
+      await Promise.all(targets.map(inv =>
+        callBackend('updateInvitation', 'POST', { id: inv.id, address: newName }, true)
+      ));
+    } finally {
+      showLoader(false);
+    }
+  }
+
+  // Reset location filter to 'all' if oldKey was selected
+  const locSelect = document.getElementById('inv-location-filter');
+  if (locSelect && locSelect.value === oldKey) {
+    locSelect.value = 'all';
+  }
+
+  renderInvLocationsManagerList();
+  renderInvitationsTable();
+  initAddressSuggestions();
+  showToast(`បានប្តូរទីតាំងភ្ញៀវ ${targets.length} នាក់ ទៅ "${newName}" ជោគជ័យ!`, 'success');
+}
+
+function deleteInvLocationFromGuests(locKey, label, count) {
+  openDeleteConfirmModal({
+    title: 'បញ្ជាក់ការលុបឈ្មោះស្រុក/ខេត្ត',
+    message: `តើបងពិតជាចង់លុបឈ្មោះទីតាំងនេះចេញពីភ្ញៀវទាំង ${count} នាក់មែនទេ? (ឈ្មោះភ្ញៀវនៅរក្សាដដែល លុបតែឈ្មោះទីតាំងប៉ុណ្ណោះ)`,
+    itemName: `📍 ${label} (${count} នាក់)`,
+    onConfirm: async () => {
+      const targets = state.invitations.filter(i => normalizeInvLocationKey(i.address) === locKey);
+      targets.forEach(inv => {
+        inv.address = '';
+      });
+      localStorage.setItem('wedding_invitations', JSON.stringify(state.invitations));
+
+      if (typeof removeSavedAddress === 'function') {
+        let saved = [];
+        try { saved = JSON.parse(localStorage.getItem('wedding_saved_addresses') || '[]'); } catch (e) {}
+        saved = saved.filter(s => normalizeInvLocationKey(s) !== locKey);
+        localStorage.setItem('wedding_saved_addresses', JSON.stringify(saved));
+      }
+
+      if (state.apiUrl && targets.length > 0) {
+        showLoader(true);
+        try {
+          await Promise.all(targets.map(inv =>
+            callBackend('updateInvitation', 'POST', { id: inv.id, address: '' }, true)
+          ));
+        } finally {
+          showLoader(false);
+        }
+      }
+
+      const locSelect = document.getElementById('inv-location-filter');
+      if (locSelect && locSelect.value === locKey) {
+        locSelect.value = 'all';
+      }
+
+      renderInvLocationsManagerList();
+      renderInvitationsTable();
+      initAddressSuggestions();
+      showToast(`បានលុបឈ្មោះទីតាំង "${label}" ចេញជោគជ័យ!`, 'success');
+    }
+  });
 }
 
 function filterInvitationsByCard(cardType) {
@@ -3277,7 +3424,7 @@ function initEventListeners() {
   }
 
   // Close modals when clicking backdrop
-  ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'delete-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal'].forEach(modalId => {
+  ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'delete-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal', 'inv-locations-manager-modal'].forEach(modalId => {
     const modalEl = document.getElementById(modalId);
     if (modalEl) {
       modalEl.addEventListener('click', (e) => {
@@ -3292,7 +3439,7 @@ function initEventListeners() {
   // Close modals on Escape key
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'delete-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal'].forEach(modalId => {
+      ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'delete-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal', 'inv-locations-manager-modal'].forEach(modalId => {
         const modalEl = document.getElementById(modalId);
         if (modalEl && !modalEl.classList.contains('hidden')) {
           modalEl.classList.add('hidden');
