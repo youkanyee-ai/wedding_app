@@ -156,11 +156,15 @@ async function callBackend(action, method = 'GET', data = {}, silent = false) {
 
   if (!silent) showLoader(true);
 
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000);
+
   try {
     let url = state.apiUrl;
     let options = {
       method: method,
-      mode: 'cors'
+      mode: 'cors',
+      signal: controller.signal
     };
 
     if (method === 'GET') {
@@ -180,10 +184,14 @@ async function callBackend(action, method = 'GET', data = {}, silent = false) {
   } catch (err) {
     console.error('API Error:', err);
     if (!silent) {
-      showToast('កំហុសក្នុងការតភ្ជាប់ API: ' + (err.message || 'សូមពិនិត្យមើល URL និងសិទ្ធិ Access'), 'error');
+      const msg = err.name === 'AbortError'
+        ? 'ការតភ្ជាប់យូរពេក (Timeout) សូមសាកល្បងម្តងទៀត!'
+        : ('កំហុសក្នុងការតភ្ជាប់ API: ' + (err.message || 'សូមពិនិត្យមើល URL និងសិទ្ធិ Access'));
+      showToast(msg, 'error');
     }
     return null;
   } finally {
+    clearTimeout(timeoutId);
     if (!silent) showLoader(false);
   }
 }
@@ -2756,37 +2764,48 @@ async function handleInvitationSubmit(e) {
 
 async function executeSaveInvitation(invData) {
   if (state.editingInvitationId) {
-    invData.id = state.editingInvitationId;
-    if (state.apiUrl) {
-      const res = await callBackend('updateInvitation', 'POST', invData);
-      if (res && res.success) {
-        showToast(res.message || 'កែប្រែព័ត៌មានភ្ញៀវជោគជ័យ!', 'success');
-      }
-    }
-    const idx = state.invitations.findIndex(i => String(i.id) === String(state.editingInvitationId));
+    const editId = state.editingInvitationId;
+    invData.id = editId;
+    const idx = state.invitations.findIndex(i => String(i.id) === String(editId));
     if (idx !== -1) {
       state.invitations[idx] = { ...state.invitations[idx], ...invData };
     }
     state.editingInvitationId = null;
-  } else {
+
+    localStorage.setItem('wedding_invitations', JSON.stringify(state.invitations));
+    closeInvitationModal();
+    renderInvitationsTable();
+    showToast('កែប្រែព័ត៌មានភ្ញៀវជោគជ័យ!', 'success');
+
+    // Sync to Google Sheets in background without blocking the UI
     if (state.apiUrl) {
-      const res = await callBackend('addInvitation', 'POST', invData);
-      if (res && res.success) {
-        invData.id = res.id;
-        showToast(res.message || 'រក្សាទុកភ្ញៀវត្រៀមហៅជោគជ័យ!', 'success');
-      } else {
-        invData.id = 'INV_OFFLINE_' + Date.now();
-        invData._pendingSync = true;
-        showToast('រក្សាទុកបណ្តោះអាសន្នក្នុងឧបករណ៍ (Offline)!', 'warning');
-      }
+      callBackend('updateInvitation', 'POST', invData, true).then(res => {
+        if (!res || !res.success) {
+          showToast('ចំណាំ៖ ការរក្សាទុកទៅ Google Sheet មានបញ្ហាបណ្តោះអាសន្ន', 'warning');
+        }
+      });
+    }
+    return;
+  }
+
+  // Adding new guest
+  if (state.apiUrl) {
+    const res = await callBackend('addInvitation', 'POST', invData);
+    if (res && res.success) {
+      invData.id = res.id;
+      showToast(res.message || 'រក្សាទុកភ្ញៀវត្រៀមហៅជោគជ័យ!', 'success');
     } else {
       invData.id = 'INV_OFFLINE_' + Date.now();
       invData._pendingSync = true;
-      showToast('រក្សាទុកក្នុងទម្រង់ Offline ជោគជ័យ!', 'success');
+      showToast('រក្សាទុកបណ្តោះអាសន្នក្នុងឧបករណ៍ (Offline)!', 'warning');
     }
-    invData.created_at = new Date().toLocaleString('km-KH');
-    state.invitations.unshift(invData);
+  } else {
+    invData.id = 'INV_OFFLINE_' + Date.now();
+    invData._pendingSync = true;
+    showToast('រក្សាទុកក្នុងទម្រង់ Offline ជោគជ័យ!', 'success');
   }
+  invData.created_at = new Date().toLocaleString('km-KH');
+  state.invitations.unshift(invData);
 
   localStorage.setItem('wedding_invitations', JSON.stringify(state.invitations));
   closeInvitationModal();
@@ -2800,18 +2819,14 @@ function deleteInvitation(id) {
     message: 'តើបងពិតជាចង់លុបភ្ញៀវនេះចេញពីបញ្ជីត្រៀមហៅមែនទេ?',
     itemName: inv ? `${inv.guest_name}${inv.address ? ' • ' + inv.address : ''}` : '',
     onConfirm: async () => {
-      if (state.apiUrl) {
-        const res = await callBackend('deleteInvitation', 'POST', { id: id });
-        if (res && res.success) {
-          showToast('លុបភ្ញៀវជោគជ័យ!', 'success');
-        }
-      } else {
-        showToast('លុបក្នុងទម្រង់ Offline ជោគជ័យ!', 'info');
-      }
-
       state.invitations = state.invitations.filter(i => String(i.id) !== String(id));
       localStorage.setItem('wedding_invitations', JSON.stringify(state.invitations));
       renderInvitationsTable();
+      showToast('លុបភ្ញៀវជោគជ័យ!', 'success');
+
+      if (state.apiUrl) {
+        callBackend('deleteInvitation', 'POST', { id: id }, true);
+      }
     }
   });
 }
