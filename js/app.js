@@ -401,15 +401,24 @@ async function fetchAllData() {
       const localInvs = JSON.parse(localStorage.getItem('wedding_invitations') || '[]');
 
       const serverIdSet = new Set(serverInvs.map(i => String(i.id)));
-      const unsyncedLocals = localInvs.filter(i => i && i.id && !serverIdSet.has(String(i.id)));
+      // Only upload items genuinely created offline (_pendingSync === true),
+      // so items deleted on another device are NEVER re-uploaded!
+      const unsyncedLocals = localInvs.filter(
+        i => i && (i._pendingSync === true || String(i.id || '').startsWith('INV_OFFLINE_')) && !serverIdSet.has(String(i.id))
+      );
 
-      // Auto-upload unsynced local invitations to Google Sheets
       if (unsyncedLocals.length > 0) {
-        unsyncedLocals.forEach(async (inv) => {
+        for (const inv of unsyncedLocals) {
           try {
-            await callBackend('addInvitation', 'POST', inv, true);
+            const payload = { ...inv };
+            delete payload._pendingSync;
+            const addRes = await callBackend('addInvitation', 'POST', payload, true);
+            if (addRes && addRes.success) {
+              inv.id = addRes.id || inv.id;
+              delete inv._pendingSync;
+            }
           } catch (e) {}
-        });
+        }
       }
 
       state.invitations = [...serverInvs, ...unsyncedLocals];
@@ -2578,9 +2587,14 @@ async function executeSaveInvitation(invData) {
       if (res && res.success) {
         invData.id = res.id;
         showToast(res.message || 'រក្សាទុកភ្ញៀវត្រៀមហៅជោគជ័យ!', 'success');
+      } else {
+        invData.id = 'INV_OFFLINE_' + Date.now();
+        invData._pendingSync = true;
+        showToast('រក្សាទុកបណ្តោះអាសន្នក្នុងឧបករណ៍ (Offline)!', 'warning');
       }
     } else {
-      invData.id = 'INV_' + Date.now();
+      invData.id = 'INV_OFFLINE_' + Date.now();
+      invData._pendingSync = true;
       showToast('រក្សាទុកក្នុងទម្រង់ Offline ជោគជ័យ!', 'success');
     }
     invData.created_at = new Date().toLocaleString('km-KH');
