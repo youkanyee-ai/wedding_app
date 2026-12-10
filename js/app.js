@@ -1825,6 +1825,24 @@ function deleteInvLocationFromGuests(locKey, label, count) {
   });
 }
 
+function extractInvGuestHeadcount(note) {
+  if (!note) return 0;
+  // Convert Khmer digits ០-៩ to Arabic 0-9
+  const normalized = String(note).replace(/[\u17e0-\u17e9]/g, ch => String(ch.charCodeAt(0) - 0x17e0));
+  // Prefer explicit "<number> នាក់" pattern
+  const neakMatch = normalized.match(/(\d+)\s*នាក់/);
+  if (neakMatch) {
+    const count = parseInt(neakMatch[1], 10);
+    return count >= 2 ? count : 0;
+  }
+  // Fallback: standalone 1-2 digit number >= 2 (avoiding phone numbers like 012...)
+  const numMatch = normalized.match(/(?:^|\s)([2-9]|[1-4]\d)(?:\s|$)/);
+  if (numMatch) {
+    return parseInt(numMatch[1], 10);
+  }
+  return 0;
+}
+
 function filterInvitationsByCard(cardType) {
   state.invPage = 1;
   const statusEl = document.getElementById('inv-status-filter');
@@ -1838,6 +1856,9 @@ function filterInvitationsByCard(cardType) {
     if (debtEl) debtEl.value = 'all';
   } else if (cardType === 'not-invited') {
     if (statusEl) statusEl.value = 'មិនទាន់ផ្ញើ';
+    if (debtEl) debtEl.value = 'all';
+  } else if (cardType === 'family') {
+    if (statusEl) statusEl.value = '__family__';
     if (debtEl) debtEl.value = 'all';
   } else if (cardType === 'owe-me') {
     if (statusEl) statusEl.value = 'all';
@@ -1858,12 +1879,12 @@ function filterInvitationsByCard(cardType) {
 
 function updateInvCardHighlights(statusFilter, debtFilter) {
   const cardIds = [
-    'inv-card-all', 'inv-card-invited', 'inv-card-not-invited',
+    'inv-card-all', 'inv-card-invited', 'inv-card-not-invited', 'inv-card-family',
     'inv-card-owe-me', 'inv-card-seen', 'inv-card-seen-no-reply', 'inv-card-unseen'
   ];
   cardIds.forEach(id => {
     const el = document.getElementById(id);
-    if (el) el.classList.remove('ring-2', 'ring-pink-500', 'ring-teal-500', 'ring-orange-500', 'ring-indigo-500', 'ring-emerald-500', 'ring-amber-500', 'ring-rose-500');
+    if (el) el.classList.remove('ring-2', 'ring-pink-500', 'ring-teal-500', 'ring-orange-500', 'ring-purple-500', 'ring-indigo-500', 'ring-emerald-500', 'ring-amber-500', 'ring-rose-500');
   });
 
   if (debtFilter === 'ជំពាក់ដៃខ្ញុំ' && statusFilter === 'all') {
@@ -1872,6 +1893,8 @@ function updateInvCardHighlights(statusFilter, debtFilter) {
     document.getElementById('inv-card-invited')?.classList.add('ring-2', 'ring-teal-500');
   } else if (statusFilter === 'មិនទាន់ផ្ញើ') {
     document.getElementById('inv-card-not-invited')?.classList.add('ring-2', 'ring-orange-500');
+  } else if (statusFilter === '__family__') {
+    document.getElementById('inv-card-family')?.classList.add('ring-2', 'ring-purple-500');
   } else if (statusFilter === 'ចូលមើល') {
     document.getElementById('inv-card-seen')?.classList.add('ring-2', 'ring-emerald-500');
   } else if (statusFilter === 'ចូលមើលហើយមិនតប') {
@@ -1983,6 +2006,15 @@ function renderInvitationsTable() {
   const totalCount = state.invitations.length;
   const notInvitedCount = state.invitations.filter(i => !i.response_status || i.response_status === 'មិនទាន់ផ្ញើ').length;
   const invitedCount = totalCount - notInvitedCount;
+  let familyCount = 0;
+  let familyTotalPeople = 0;
+  state.invitations.forEach(i => {
+    const hc = extractInvGuestHeadcount(i.note);
+    if (hc >= 2) {
+      familyCount++;
+      familyTotalPeople += hc;
+    }
+  });
   const oweMeCount = state.invitations.filter(i => (i.debt_status || '') === 'ជំពាក់ដៃខ្ញុំ').length;
   const seenCount = state.invitations.filter(i => (i.response_status || '') === 'ចូលមើល').length;
   const seenNoReplyCount = state.invitations.filter(i => (i.response_status || '') === 'ចូលមើលហើយមិនតប').length;
@@ -1991,6 +2023,8 @@ function renderInvitationsTable() {
   const totalEl = document.getElementById('inv-count-total');
   const invitedEl = document.getElementById('inv-count-invited');
   const notInvitedEl = document.getElementById('inv-count-not-invited');
+  const familyEl = document.getElementById('inv-count-family');
+  const familyPeopleEl = document.getElementById('inv-count-family-people');
   const oweMeEl = document.getElementById('inv-count-owe-me');
   const seenEl = document.getElementById('inv-count-seen');
   const seenNoReplyEl = document.getElementById('inv-count-seen-no-reply');
@@ -1999,6 +2033,8 @@ function renderInvitationsTable() {
   if (totalEl) totalEl.textContent = totalCount;
   if (invitedEl) invitedEl.textContent = invitedCount;
   if (notInvitedEl) notInvitedEl.textContent = notInvitedCount;
+  if (familyEl) familyEl.textContent = familyCount;
+  if (familyPeopleEl) familyPeopleEl.textContent = `២នាក់+ • សរុប ${familyTotalPeople} នាក់`;
   if (oweMeEl) oweMeEl.textContent = oweMeCount;
   if (seenEl) seenEl.textContent = seenCount;
   if (seenNoReplyEl) seenNoReplyEl.textContent = seenNoReplyCount;
@@ -2015,7 +2051,11 @@ function renderInvitationsTable() {
                         String(i.note || '').toLowerCase().includes(searchQuery);
     const respStatus = i.response_status || 'មិនទាន់ផ្ញើ';
     const matchStatus = statusFilter === 'all' ||
-                        (statusFilter === '__invited__' ? respStatus !== 'មិនទាន់ផ្ញើ' : respStatus === statusFilter);
+                        (statusFilter === '__invited__'
+                          ? respStatus !== 'មិនទាន់ផ្ញើ'
+                          : (statusFilter === '__family__'
+                              ? extractInvGuestHeadcount(i.note) >= 2
+                              : respStatus === statusFilter));
     const matchVia = viaFilter === 'all' || (i.invite_via || '') === viaFilter;
     const matchDebt = debtFilter === 'all' || (i.debt_status || '') === debtFilter;
     const addrKey = normalizeInvLocationKey(i.address);
