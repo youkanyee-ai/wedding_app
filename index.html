@@ -21,7 +21,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   
   <!-- Custom Styles -->
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=20261226d">
 </head>
 <body class="min-h-screen text-gray-800 antialiased flex flex-col justify-between">
 
@@ -621,7 +621,8 @@
                 <select id="gift-status" class="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-pink-500 text-sm bg-white">
                   <option value="ជំពាក់ដៃយើង">ជំពាក់ដៃយើង (Pending)</option>
                   <option value="ជំពាក់គេ">ជំពាក់គេ</option>
-                  <option value="សងដៃរួច">សងដៃរួច (Settled)</option>
+                  <option value="សងខ្លះ">⚖️ សងខ្លះ (Partial)</option>
+                  <option value="សងដៃរួច">✅ សងដៃរួច (Settled)</option>
                 </select>
               </div>
             </div>
@@ -738,6 +739,34 @@
       <!-- ========================================== -->
       <section id="gifts-table-view" class="hidden space-y-4">
         
+        <!-- Gift Debt Summary Cards (Clickable Filters) -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+          <div id="gift-card-all" onclick="filterGiftsByCard('all')" class="bg-white p-3 sm:p-3.5 rounded-2xl border border-pink-100 shadow-xs cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition">
+            <div class="text-[11px] font-bold text-gray-500 uppercase">ចំណងដៃសរុប</div>
+            <div class="text-xl sm:text-2xl font-extrabold text-pink-600 mt-1" id="gift-sum-total">0</div>
+            <div class="text-[10px] text-gray-400 mt-0.5">កំណត់ត្រាទាំងអស់</div>
+          </div>
+          <div id="gift-card-owed" onclick="filterGiftsByCard('ជំពាក់ដៃយើង')" class="bg-white p-3 sm:p-3.5 rounded-2xl border border-blue-100 shadow-xs cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition">
+            <div class="text-[11px] font-bold text-blue-700 uppercase">ជំពាក់ដៃយើង</div>
+            <div class="text-xl sm:text-2xl font-extrabold text-blue-600 mt-1" id="gift-sum-owed">0</div>
+            <div class="text-[10px] text-blue-500 mt-0.5">កំពុងជំពាក់ដៃ</div>
+          </div>
+          <div id="gift-card-multi" onclick="filterGiftsByCard('__multi__')" class="bg-gradient-to-br from-rose-50/80 to-white p-3 sm:p-3.5 rounded-2xl border border-rose-200 shadow-xs cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition">
+            <div class="text-[11px] font-bold text-rose-700 uppercase flex items-center gap-1">
+              <span>🔥 ជំពាក់ ២ ដង+</span>
+            </div>
+            <div class="text-xl sm:text-2xl font-extrabold text-rose-600 mt-1" id="gift-sum-multi-people">0</div>
+            <div class="text-[10px] text-rose-600 mt-0.5" id="gift-sum-multi-records">នាក់ (×2, ×3 ឡើង)</div>
+          </div>
+          <div id="gift-card-settled" onclick="filterGiftsByCard('សងដៃរួច')" class="bg-gradient-to-br from-emerald-50/70 to-white p-3 sm:p-3.5 rounded-2xl border border-emerald-200 shadow-xs cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition">
+            <div class="text-[11px] font-bold text-emerald-700 uppercase flex items-center gap-1">
+              <span>✅ សងដៃរួច</span>
+            </div>
+            <div class="text-xl sm:text-2xl font-extrabold text-emerald-600 mt-1 gift-settled-strike" id="gift-sum-settled">0</div>
+            <div class="text-[10px] text-emerald-600 mt-0.5">ដាក់បន្ទាត់ឆូតក្រហម</div>
+          </div>
+        </div>
+
         <!-- Table Control Toolbar -->
         <div class="bg-white p-5 rounded-3xl shadow-sm border border-pink-100 flex flex-col md:flex-row items-center justify-between gap-4">
           <div class="w-full md:w-80 relative">
@@ -757,9 +786,11 @@
             <!-- Filter by Status -->
             <select id="gift-status-filter" class="w-full sm:w-auto px-3 py-2 rounded-xl border border-gray-200 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-pink-500">
               <option value="all">ស្ថានភាពទាំងអស់</option>
+              <option value="__multi__">🔥 ជំពាក់ ២ ដង+ (×2, ×3...)</option>
               <option value="ជំពាក់ដៃយើង">ជំពាក់ដៃយើង</option>
               <option value="ជំពាក់គេ">ជំពាក់គេ</option>
-              <option value="សងដៃរួច">សងដៃរួច</option>
+              <option value="សងខ្លះ">⚖️ សងខ្លះ</option>
+              <option value="សងដៃរួច">✅ សងដៃរួច</option>
             </select>
 
             <!-- Filter by Currency -->
@@ -1680,7 +1711,7 @@
   </div>
 
   <!-- Core JavaScript -->
-  <script src="js/app.js?v=20261226c"></script>
+  <script src="js/app.js?v=20261226d"></script>
 </body>
 </html>
 

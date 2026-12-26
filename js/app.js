@@ -1664,18 +1664,21 @@ function renderDashboard() {
       recentGiftsList.innerHTML = '<tr><td colspan="4" class="px-4 py-4 text-center text-gray-400">មិនទាន់មានទិន្នន័យចំណងដៃនៅឡើយទេ</td></tr>';
     } else {
       const recents = state.gifts.slice(0, 5);
-      recentGiftsList.innerHTML = recents.map(g => `
-        <tr class="border-b hover:bg-pink-50/50">
-          <td class="px-4 py-3 font-medium text-gray-800">${escapeHtml(g.guest_name)}</td>
+      recentGiftsList.innerHTML = recents.map(g => {
+        const isSettled = g.status === 'សងដៃរួច';
+        return `
+        <tr class="border-b hover:bg-pink-50/50 ${isSettled ? 'bg-emerald-50/30 opacity-80' : ''}">
+          <td class="px-4 py-3 font-medium text-gray-800 ${isSettled ? 'gift-settled-strike' : ''}">${escapeHtml(g.guest_name)}</td>
           <td class="px-4 py-3 text-sm text-gray-500">${escapeHtml(g.province || '—')}</td>
-          <td class="px-4 py-3 font-semibold ${g.currency === 'USD' ? 'text-emerald-700' : 'text-amber-700'}">
+          <td class="px-4 py-3 font-semibold ${g.currency === 'USD' ? 'text-emerald-700' : 'text-amber-700'} ${isSettled ? 'gift-settled-strike' : ''}">
             ${g.currency === 'USD' ? '$' : ''}${Number(g.amount).toLocaleString()}${g.currency === 'USD' ? '' : ' ៛'}
           </td>
           <td class="px-4 py-3">
-            <span class="px-2 py-0.5 text-xs rounded-full ${getStatusBadgeClass(g.status)}">${escapeHtml(g.status || 'ជំពាក់ដៃយើង')}</span>
+            <span class="px-2 py-0.5 text-xs rounded-full ${getStatusBadgeClass(g.status)}">${getGiftStatusLabel(g.status)}</span>
           </td>
         </tr>
-      `).join('');
+      `;
+      }).join('');
     }
   }
 
@@ -1686,14 +1689,16 @@ function renderDashboard() {
       recentMobile.innerHTML = '<div class="py-4 text-center text-gray-400 text-xs">មិនទាន់មានទិន្នន័យចំណងដៃនៅឡើយទេ</div>';
     } else {
       const recents = state.gifts.slice(0, 5);
-      recentMobile.innerHTML = recents.map(g => `
-        <div class="py-2.5 px-1 flex items-center justify-between border-b border-gray-100 last:border-b-0 hover:bg-pink-50/30 transition">
+      recentMobile.innerHTML = recents.map(g => {
+        const isSettled = g.status === 'សងដៃរួច';
+        return `
+        <div class="py-2.5 px-1 flex items-center justify-between border-b border-gray-100 last:border-b-0 hover:bg-pink-50/30 transition ${isSettled ? 'bg-emerald-50/25 opacity-80' : ''}">
           <div class="flex items-center gap-2.5 min-w-0 pr-2">
             <div class="w-8 h-8 rounded-full ${g.guest_side === 'ខាងស្រី' ? 'bg-pink-100 text-pink-600' : 'bg-blue-100 text-blue-600'} flex items-center justify-center font-bold text-xs shrink-0 shadow-sm">
               ${escapeHtml((g.guest_name || 'ភ្').substring(0, 1))}
             </div>
             <div class="min-w-0">
-              <div class="font-bold text-gray-900 text-xs sm:text-sm truncate">${escapeHtml(g.guest_name)}</div>
+              <div class="font-bold text-gray-900 text-xs sm:text-sm truncate ${isSettled ? 'gift-settled-strike' : ''}">${escapeHtml(g.guest_name)}</div>
               <div class="text-[10px] text-gray-500 flex items-center gap-1 truncate mt-0.5">
                 <i class="fa-solid fa-location-dot text-pink-500 text-[9px]"></i>
                 <span class="truncate">${escapeHtml(g.province || '—')}</span>
@@ -1702,15 +1707,16 @@ function renderDashboard() {
             </div>
           </div>
           <div class="text-right shrink-0">
-            <div class="font-bold text-xs sm:text-sm ${g.currency === 'USD' ? 'text-emerald-600' : 'text-amber-600'} whitespace-nowrap">
+            <div class="font-bold text-xs sm:text-sm ${g.currency === 'USD' ? 'text-emerald-600' : 'text-amber-600'} whitespace-nowrap ${isSettled ? 'gift-settled-strike' : ''}">
               ${g.currency === 'USD' ? '+$' : '+'}${Number(g.amount).toLocaleString()}${g.currency === 'USD' ? '' : ' ៛'}
             </div>
             <span class="inline-block px-2 py-0.5 text-[9px] rounded-full font-medium ${getStatusBadgeClass(g.status)} mt-0.5 whitespace-nowrap">
-              ${escapeHtml(g.status || 'ជំពាក់ដៃយើង')}
+              ${getGiftStatusLabel(g.status)}
             </span>
           </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
     }
   }
 }
@@ -1718,6 +1724,113 @@ function renderDashboard() {
 // ==========================================
 // DATA TABLES RENDERING & FILTERS
 // ==========================================
+
+function getGiftGuestKey(record) {
+  const nameKey = normalizeGuestBaseName(record?.guest_name || '');
+  const rawLoc = record?.province || '';
+  const locKey = String(rawLoc).replace(/^(រាជធានី|ខេត្ត)/, '').trim().replace(/\s+/g, '').toLowerCase();
+  return nameKey ? `${nameKey}|${locKey}` : '';
+}
+
+function getGiftDebtSummaryMap() {
+  const byKey = new Map();
+  const byNameOnly = new Map();
+
+  // Traverse oldest -> newest so round numbers (លើកទី 1, 2, 3...) stay chronological
+  const ordered = [...state.gifts].reverse();
+  ordered.forEach(g => {
+    const key = getGiftGuestKey(g);
+    const nameOnly = normalizeGuestBaseName(g?.guest_name || '');
+    if (!nameOnly) return;
+
+    if (!byKey.has(key)) {
+      byKey.set(key, {
+        key,
+        owedCount: 0,
+        partialCount: 0,
+        settledCount: 0,
+        iOweCount: 0,
+        totalRecords: 0,
+        owedUSD: 0,
+        owedKHR: 0,
+        roundById: new Map()
+      });
+    }
+    const entry = byKey.get(key);
+    entry.totalRecords++;
+    const amt = Number(g.amount) || 0;
+    const isUSD = String(g.currency || '').toUpperCase() === 'USD' || g.currency === '$';
+
+    if (g.status === 'សងដៃរួច') {
+      entry.settledCount++;
+    } else if (g.status === 'សងខ្លះ') {
+      entry.partialCount++;
+      entry.owedCount++;
+      entry.roundById.set(String(g.id), entry.owedCount);
+      if (isUSD) entry.owedUSD += amt;
+      else entry.owedKHR += amt;
+    } else if (g.status === 'ជំពាក់គេ') {
+      entry.iOweCount++;
+    } else {
+      entry.owedCount++;
+      entry.roundById.set(String(g.id), entry.owedCount);
+      if (isUSD) entry.owedUSD += amt;
+      else entry.owedKHR += amt;
+    }
+
+    if (!byNameOnly.has(nameOnly)) {
+      byNameOnly.set(nameOnly, { owedCount: 0, settledCount: 0, owedUSD: 0, owedKHR: 0 });
+    }
+    const nEntry = byNameOnly.get(nameOnly);
+    if (g.status === 'សងដៃរួច') {
+      nEntry.settledCount++;
+    } else if (g.status !== 'ជំពាក់គេ') {
+      nEntry.owedCount++;
+      if (isUSD) nEntry.owedUSD += amt;
+      else nEntry.owedKHR += amt;
+    }
+  });
+
+  return { byKey, byNameOnly };
+}
+
+function getGiftMultiDebtBadgeHtml(info, giftId = null) {
+  if (!info || info.owedCount < 2) return '';
+  const totalParts = [];
+  if (info.owedUSD > 0) totalParts.push('$' + info.owedUSD.toLocaleString());
+  if (info.owedKHR > 0) totalParts.push(info.owedKHR.toLocaleString() + ' ៛');
+  const totalText = totalParts.join(' + ');
+  const roundNum = giftId !== null ? info.roundById.get(String(giftId)) : null;
+  const titleText = `ជំពាក់ដៃ ${info.owedCount} ដង${totalText ? ' • សរុប ' + totalText : ''}${roundNum ? ` (លើកទី ${roundNum})` : ''}`;
+
+  if (info.owedCount >= 3) {
+    return `<span class="px-1.5 py-0.5 text-[10px] rounded-full font-bold bg-rose-100 text-rose-800 border border-rose-300 inline-flex items-center gap-0.5 whitespace-nowrap" title="${escapeHtml(titleText)}">🔥 ជំពាក់ ×${info.owedCount}${roundNum ? ` (${roundNum}/${info.owedCount})` : ''}</span>`;
+  }
+  return `<span class="px-1.5 py-0.5 text-[10px] rounded-full font-bold bg-orange-100 text-orange-800 border border-orange-300 inline-flex items-center gap-0.5 whitespace-nowrap" title="${escapeHtml(titleText)}">⚠️ ជំពាក់ ×${info.owedCount}${roundNum ? ` (${roundNum}/${info.owedCount})` : ''}</span>`;
+}
+
+function filterGiftsByCard(cardType) {
+  state.giftPage = 1;
+  const statusEl = document.getElementById('gift-status-filter');
+  if (statusEl) statusEl.value = cardType;
+  renderGiftsTable();
+}
+
+function updateGiftCardHighlights(statusFilter) {
+  ['gift-card-all', 'gift-card-owed', 'gift-card-multi', 'gift-card-settled'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('ring-2', 'ring-pink-500', 'ring-blue-500', 'ring-rose-500', 'ring-emerald-500');
+  });
+  if (statusFilter === 'ជំពាក់ដៃយើង') {
+    document.getElementById('gift-card-owed')?.classList.add('ring-2', 'ring-blue-500');
+  } else if (statusFilter === '__multi__') {
+    document.getElementById('gift-card-multi')?.classList.add('ring-2', 'ring-rose-500');
+  } else if (statusFilter === 'សងដៃរួច') {
+    document.getElementById('gift-card-settled')?.classList.add('ring-2', 'ring-emerald-500');
+  } else if (statusFilter === 'all') {
+    document.getElementById('gift-card-all')?.classList.add('ring-2', 'ring-pink-500');
+  }
+}
 
 function renderGiftsTable() {
   const tbody = document.getElementById('gifts-table-body');
@@ -1728,13 +1841,47 @@ function renderGiftsTable() {
   const currencyFilter = document.getElementById('gift-currency-filter')?.value || 'all';
   const sideFilter = document.getElementById('gift-side-filter')?.value || 'all';
 
+  const { byKey: debtByKey } = getGiftDebtSummaryMap();
+
+  // Update summary strip counters
+  let owedRecords = 0;
+  let settledRecords = 0;
+  let multiPeople = 0;
+  let multiRecords = 0;
+  state.gifts.forEach(g => {
+    const st = g.status || 'ជំពាក់ដៃយើង';
+    if (st === 'សងដៃរួច') settledRecords++;
+    else if (st === 'ជំពាក់ដៃយើង' || st === 'សងខ្លះ') owedRecords++;
+  });
+  debtByKey.forEach(info => {
+    if (info.owedCount >= 2) {
+      multiPeople++;
+      multiRecords += info.owedCount;
+    }
+  });
+  const sumTotalEl = document.getElementById('gift-sum-total');
+  const sumOwedEl = document.getElementById('gift-sum-owed');
+  const sumMultiPeopleEl = document.getElementById('gift-sum-multi-people');
+  const sumMultiRecEl = document.getElementById('gift-sum-multi-records');
+  const sumSettledEl = document.getElementById('gift-sum-settled');
+  if (sumTotalEl) sumTotalEl.textContent = state.gifts.length;
+  if (sumOwedEl) sumOwedEl.textContent = owedRecords;
+  if (sumMultiPeopleEl) sumMultiPeopleEl.textContent = multiPeople;
+  if (sumMultiRecEl) sumMultiRecEl.textContent = multiPeople > 0 ? `នាក់ (${multiRecords} កំណត់ត្រា)` : 'នាក់ (×2, ×3 ឡើង)';
+  if (sumSettledEl) sumSettledEl.textContent = settledRecords;
+  updateGiftCardHighlights(statusFilter);
+
   const filtered = state.gifts.filter(g => {
     const matchName = String(g.guest_name || '').toLowerCase().includes(searchQuery) ||
                       String(g.province || '').toLowerCase().includes(searchQuery) ||
                       String(g.relation || '').toLowerCase().includes(searchQuery) ||
                       String(g.invite_method || '').toLowerCase().includes(searchQuery) ||
                       String(g.guest_side || '').toLowerCase().includes(searchQuery);
-    const matchStatus = statusFilter === 'all' || g.status === statusFilter;
+    const info = debtByKey.get(getGiftGuestKey(g));
+    const matchStatus = statusFilter === 'all' ||
+                        (statusFilter === '__multi__'
+                          ? Boolean(info && info.owedCount >= 2 && g.status !== 'សងដៃរួច' && g.status !== 'ជំពាក់គេ')
+                          : (g.status || 'ជំពាក់ដៃយើង') === statusFilter);
     const matchCurrency = currencyFilter === 'all' || g.currency === currencyFilter;
     const matchSide = sideFilter === 'all' || g.guest_side === sideFilter;
     return matchName && matchStatus && matchCurrency && matchSide;
@@ -1760,26 +1907,34 @@ function renderGiftsTable() {
   const pageItems = filtered.slice(startIndex, startIndex + pageSize);
 
   // 1. Render Desktop Table Rows
-  tbody.innerHTML = pageItems.map((g, idx) => `
-    <tr class="border-b hover:bg-pink-50/40 transition">
+  tbody.innerHTML = pageItems.map((g, idx) => {
+    const isSettled = g.status === 'សងដៃរួច';
+    const debtInfo = debtByKey.get(getGiftGuestKey(g));
+    const multiBadge = (!isSettled && g.status !== 'ជំពាក់គេ') ? getGiftMultiDebtBadgeHtml(debtInfo, g.id) : '';
+    const rowBg = isSettled
+      ? 'bg-emerald-50/35 hover:bg-emerald-50/60'
+      : (debtInfo && debtInfo.owedCount >= 3 && g.status !== 'ជំពាក់គេ' ? 'bg-rose-50/35 hover:bg-rose-50/60' : 'hover:bg-pink-50/40');
+    return `
+    <tr class="border-b transition ${rowBg}">
       <td class="px-4 py-3 text-sm text-gray-400">${startIndex + idx + 1}</td>
       <td class="px-4 py-3">
         <div class="flex items-center gap-1.5 flex-wrap">
-          <span class="font-semibold text-gray-800">${escapeHtml(g.guest_name)}</span>
+          <span class="font-semibold ${isSettled ? 'text-gray-500 gift-settled-strike' : 'text-gray-800'}">${escapeHtml(g.guest_name)}</span>
           <span class="px-2 py-0.5 text-[10px] rounded-full font-bold ${g.guest_side === 'ខាងស្រី' ? 'bg-pink-100 text-pink-700 border border-pink-200' : 'bg-blue-100 text-blue-700 border border-blue-200'}">
             ${escapeHtml(g.guest_side || 'ខាងប្រុស')}
           </span>
+          ${multiBadge}
         </div>
         <div class="text-xs text-gray-500 mt-0.5">
           ${escapeHtml(g.gender || '')} • ${escapeHtml(g.relation || 'ភ្ញៀវ')} • <span class="text-gray-400">តាម:</span> ${escapeHtml(g.invite_method || 'ផ្ទាល់')}
         </div>
       </td>
-      <td class="px-4 py-3 font-bold ${g.currency === 'USD' ? 'text-emerald-700' : 'text-amber-700'}">
+      <td class="px-4 py-3 font-bold ${isSettled ? 'text-gray-500 gift-settled-strike' : (g.currency === 'USD' ? 'text-emerald-700' : 'text-amber-700')}">
         ${g.currency === 'USD' ? '$' : ''}${Number(g.amount).toLocaleString()}${g.currency === 'USD' ? '' : ' ៛'}
       </td>
       <td class="px-4 py-3">
-        <span class="px-2.5 py-1 text-xs rounded-full font-medium ${getStatusBadgeClass(g.status)}">
-          ${escapeHtml(g.status || 'ជំពាក់ដៃយើង')}
+        <span class="px-2.5 py-1 text-xs rounded-full font-medium whitespace-nowrap ${getStatusBadgeClass(g.status)}">
+          ${getGiftStatusLabel(g.status)}
         </span>
       </td>
       <td class="px-4 py-3 text-xs text-gray-600">
@@ -1796,19 +1951,28 @@ function renderGiftsTable() {
         </button>
       </td>
     </tr>
-  `).join('');
+  `;
+  }).join('');
 
   // 2. Render Mobile Responsive Cards
   if (mobileList) {
-    mobileList.innerHTML = pageItems.map(g => `
-      <div class="p-4 hover:bg-pink-50/30 transition border-b border-gray-100 last:border-b-0 space-y-2.5">
+    mobileList.innerHTML = pageItems.map(g => {
+      const isSettled = g.status === 'សងដៃរួច';
+      const debtInfo = debtByKey.get(getGiftGuestKey(g));
+      const multiBadge = (!isSettled && g.status !== 'ជំពាក់គេ') ? getGiftMultiDebtBadgeHtml(debtInfo, g.id) : '';
+      const cardBg = isSettled
+        ? 'bg-emerald-50/35'
+        : (debtInfo && debtInfo.owedCount >= 3 && g.status !== 'ជំពាក់គេ' ? 'bg-rose-50/35' : '');
+      return `
+      <div class="p-4 hover:bg-pink-50/30 transition border-b border-gray-100 last:border-b-0 space-y-2.5 ${cardBg}">
         <div class="flex items-start justify-between gap-2">
           <div class="flex-1 min-w-0">
             <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="font-bold text-gray-900 text-base leading-tight">${escapeHtml(g.guest_name)}</span>
+              <span class="font-bold text-base leading-tight ${isSettled ? 'text-gray-500 gift-settled-strike' : 'text-gray-900'}">${escapeHtml(g.guest_name)}</span>
               <span class="px-2 py-0.5 text-[10px] rounded-full font-bold whitespace-nowrap ${g.guest_side === 'ខាងស្រី' ? 'bg-pink-100 text-pink-700 border border-pink-200' : 'bg-blue-100 text-blue-700 border border-blue-200'}">
                 ${escapeHtml(g.guest_side || 'ខាងប្រុស')}
               </span>
+              ${multiBadge}
             </div>
             <div class="text-xs text-gray-500 mt-0.5">
               ${escapeHtml(g.gender || '')} • ${escapeHtml(g.relation || 'ភ្ញៀវ')} • <span class="text-gray-400">អញ្ជើញ:</span> ${escapeHtml(g.invite_method || 'ផ្ទាល់')}
@@ -1816,11 +1980,11 @@ function renderGiftsTable() {
           </div>
           
           <div class="text-right whitespace-nowrap">
-            <div class="text-lg font-extrabold ${g.currency === 'USD' ? 'text-emerald-700' : 'text-amber-700'}">
+            <div class="text-lg font-extrabold ${isSettled ? 'text-gray-500 gift-settled-strike' : (g.currency === 'USD' ? 'text-emerald-700' : 'text-amber-700')}">
               ${g.currency === 'USD' ? '$' : ''}${Number(g.amount).toLocaleString()}${g.currency === 'USD' ? '' : ' ៛'}
             </div>
             <span class="inline-block px-2 py-0.5 text-[11px] rounded-full font-medium ${getStatusBadgeClass(g.status)} mt-0.5">
-              ${escapeHtml(g.status || 'ជំពាក់ដៃយើង')}
+              ${getGiftStatusLabel(g.status)}
             </span>
           </div>
         </div>
@@ -1854,7 +2018,8 @@ function renderGiftsTable() {
           </div>
         </div>
       </div>
-    `).join('');
+    `;
+    }).join('');
   }
 
   renderPaginationBar({
@@ -2029,10 +2194,25 @@ function getStatusBadgeClass(status) {
       return 'bg-blue-100 text-blue-800 border border-blue-200';
     case 'ជំពាក់គេ':
       return 'bg-amber-100 text-amber-800 border border-amber-200';
+    case 'សងខ្លះ':
+      return 'bg-orange-100 text-orange-800 border border-orange-200';
     case 'សងដៃរួច':
       return 'bg-emerald-100 text-emerald-800 border border-emerald-200';
     default:
       return 'bg-gray-100 text-gray-800';
+  }
+}
+
+function getGiftStatusLabel(status) {
+  switch (status) {
+    case 'សងខ្លះ':
+      return '⚖️ សងខ្លះ';
+    case 'សងដៃរួច':
+      return '✅ សងដៃរួច';
+    case 'ជំពាក់គេ':
+      return '🤝 ជំពាក់គេ';
+    default:
+      return escapeHtml(status || 'ជំពាក់ដៃយើង');
   }
 }
 
@@ -2519,15 +2699,22 @@ function renderInvitationsTable() {
   const startIndex = (state.invPage - 1) * pageSize;
   const pageItems = filtered.slice(startIndex, startIndex + pageSize);
 
+  const { byNameOnly: giftDebtByName } = getGiftDebtSummaryMap();
+
   // 1. Desktop Rows
   tbody.innerHTML = pageItems.map((inv, idx) => {
     const isDup = duplicateIdSet.has(String(inv.id));
+    const gInfo = giftDebtByName.get(normalizeGuestBaseName(inv.guest_name));
+    const invMultiBadge = gInfo && gInfo.owedCount >= 2 ? getGiftMultiDebtBadgeHtml(gInfo) : '';
+    const invAllSettled = Boolean(gInfo && gInfo.owedCount === 0 && gInfo.settledCount > 0);
     return `
-    <tr class="border-b hover:bg-pink-50/30 transition ${isDup ? 'bg-amber-50/40' : ''}">
+    <tr class="border-b hover:bg-pink-50/30 transition ${isDup ? 'bg-amber-50/40' : (invAllSettled ? 'bg-emerald-50/25' : '')}">
       <td class="px-4 py-3 text-sm text-gray-400">${startIndex + idx + 1}</td>
       <td class="px-4 py-3 font-bold text-gray-900">
         <div class="flex items-center gap-1.5 flex-wrap">
-          <span>${escapeHtml(inv.guest_name)}</span>
+          <span class="${invAllSettled ? 'text-gray-500 gift-settled-strike' : ''}">${escapeHtml(inv.guest_name)}</span>
+          ${invMultiBadge}
+          ${invAllSettled ? '<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">✅ សងរួច</span>' : ''}
           ${isDup ? '<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800 border border-amber-300" title="មានឈ្មោះស្ទួន ឬស្រដៀងគ្នាក្នុងបញ្ជី">⚠️ ស្ទួន</span>' : ''}
         </div>
       </td>
@@ -2561,12 +2748,17 @@ function renderInvitationsTable() {
   if (mobileList) {
     mobileList.innerHTML = pageItems.map(inv => {
       const isDup = duplicateIdSet.has(String(inv.id));
+      const gInfo = giftDebtByName.get(normalizeGuestBaseName(inv.guest_name));
+      const invMultiBadge = gInfo && gInfo.owedCount >= 2 ? getGiftMultiDebtBadgeHtml(gInfo) : '';
+      const invAllSettled = Boolean(gInfo && gInfo.owedCount === 0 && gInfo.settledCount > 0);
       return `
-      <div class="p-4 hover:bg-pink-50/20 transition border-b border-gray-100 last:border-b-0 space-y-2.5 ${isDup ? 'bg-amber-50/40' : ''}">
+      <div class="p-4 hover:bg-pink-50/20 transition border-b border-gray-100 last:border-b-0 space-y-2.5 ${isDup ? 'bg-amber-50/40' : (invAllSettled ? 'bg-emerald-50/25' : '')}">
         <div class="flex items-start justify-between gap-2">
           <div>
             <div class="font-bold text-gray-900 text-base leading-tight flex items-center gap-1.5 flex-wrap">
-              <span>${escapeHtml(inv.guest_name)}</span>
+              <span class="${invAllSettled ? 'text-gray-500 gift-settled-strike' : ''}">${escapeHtml(inv.guest_name)}</span>
+              ${invMultiBadge}
+              ${invAllSettled ? '<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">✅ សងរួច</span>' : ''}
               ${isDup ? '<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800 border border-amber-300">⚠️ ស្ទួន</span>' : ''}
             </div>
             <div class="text-xs text-gray-500 mt-1 flex items-center gap-1.5 flex-wrap">
@@ -3649,10 +3841,12 @@ function renderBookPreview() {
           </tr>
         </thead>
         <tbody class="divide-y divide-gray-200">
-          ${list.map((g, idx) => `
-            <tr class="${idx % 2 === 1 ? 'bg-gray-50/50' : 'bg-white'} hover:bg-pink-50/30">
+          ${list.map((g, idx) => {
+            const isSettled = g.status === 'សងដៃរួច';
+            return `
+            <tr class="${isSettled ? 'bg-emerald-50/30' : (idx % 2 === 1 ? 'bg-gray-50/50' : 'bg-white')} hover:bg-pink-50/30">
               <td class="border border-gray-300 px-2 py-2 text-center text-gray-500 font-semibold">${idx + 1}</td>
-              <td class="border border-gray-300 px-3 py-2 font-bold text-gray-900">
+              <td class="border border-gray-300 px-3 py-2 font-bold ${isSettled ? 'text-gray-500 gift-settled-strike' : 'text-gray-900'}">
                 ${escapeHtml(g.guest_name)}
                 ${g.gender ? `<span class="text-[10px] text-gray-400 font-normal"> (${escapeHtml(g.gender)})</span>` : ''}
               </td>
@@ -3662,12 +3856,12 @@ function renderBookPreview() {
               <td class="border border-gray-300 px-2 py-2 text-center text-gray-600">
                 ${escapeHtml(g.relation || 'ភ្ញៀវ')}
               </td>
-              <td class="border border-gray-300 px-3 py-2 text-right font-extrabold ${g.currency === 'USD' ? 'text-emerald-700' : 'text-amber-700'}">
+              <td class="border border-gray-300 px-3 py-2 text-right font-extrabold ${isSettled ? 'text-gray-500 gift-settled-strike' : (g.currency === 'USD' ? 'text-emerald-700' : 'text-amber-700')}">
                 ${g.currency === 'USD' ? '$' : ''}${Number(g.amount).toLocaleString()}${g.currency === 'USD' ? '' : ' ៛'}
               </td>
               <td class="border border-gray-300 px-2 py-2 text-center">
                 <span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-medium ${getStatusBadgeClass(g.status)}">
-                  ${escapeHtml(g.status || 'ជំពាក់ដៃយើង')}
+                  ${getGiftStatusLabel(g.status)}
                 </span>
               </td>
               <td class="border border-gray-300 px-3 py-2 text-gray-600 text-[11px]">
@@ -3677,7 +3871,8 @@ function renderBookPreview() {
                 ${escapeHtml(g.note || '—')}
               </td>
             </tr>
-          `).join('')}
+          `;
+          }).join('')}
         </tbody>
         <tfoot class="bg-gray-100 font-bold text-gray-800">
           <tr>

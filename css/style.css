@@ -71,6 +71,14 @@ body {
   border: 1px solid #fde68a;
 }
 
+/* Settled mutual gift debt (សងដៃរួច) red strikethrough */
+.gift-settled-strike {
+  text-decoration: line-through;
+  text-decoration-color: #ef4444;
+  text-decoration-thickness: 2px;
+  -webkit-text-decoration-color: #ef4444;
+}
+
 /* ======================================================== */
 /* PRINT MEDIA STYLES FOR WEDDING SOUVENIR BOOK             */
 /* ======================================================== */
@@ -159,6 +167,13 @@ body {
   .print-header-banner {
     border: 2px solid #db2777 !important;
     page-break-after: avoid !important;
+  }
+
+  .gift-settled-strike {
+    text-decoration: line-through !important;
+    text-decoration-color: #dc2626 !important;
+    text-decoration-thickness: 2px !important;
+    -webkit-text-decoration-color: #dc2626 !important;
   }
 }
 
