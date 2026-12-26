@@ -1832,6 +1832,74 @@ function updateGiftCardHighlights(statusFilter) {
   }
 }
 
+function populateGiftLocationFilter(selectedValue = 'all') {
+  const select = document.getElementById('gift-location-filter');
+  if (!select) return;
+
+  const levels = [
+    { key: 'village', field: 'village', label: 'ភូមិ (Village)' },
+    { key: 'commune', field: 'commune', label: 'ឃុំ/សង្កាត់ (Commune)' },
+    { key: 'district', field: 'district', label: 'ស្រុក/ខណ្ឌ (District)' },
+    { key: 'province', field: 'province', label: 'ខេត្ត/ក្រុង (Province)' }
+  ];
+
+  const maps = {};
+  levels.forEach(lvl => { maps[lvl.key] = new Map(); });
+  let emptyCount = 0;
+
+  state.gifts.forEach(g => {
+    let hasAny = false;
+    levels.forEach(lvl => {
+      const raw = String(g[lvl.field] || '').trim();
+      if (!raw) return;
+      hasAny = true;
+      const norm = normalizeInvLocationKey(raw);
+      if (!maps[lvl.key].has(norm)) {
+        maps[lvl.key].set(norm, { norm, label: raw, count: 0 });
+      }
+      maps[lvl.key].get(norm).count++;
+    });
+    if (!hasAny) emptyCount++;
+  });
+
+  select.innerHTML = '<option value="all">📍 ភូមិ/ឃុំ/ខេត្តទាំងអស់</option>';
+  let hasSelected = selectedValue === 'all';
+
+  levels.forEach(lvl => {
+    const entries = Array.from(maps[lvl.key].values())
+      .sort((a, b) => a.label.localeCompare(b.label, 'km'));
+    if (entries.length === 0) return;
+
+    const group = document.createElement('optgroup');
+    group.label = lvl.label;
+    entries.forEach(item => {
+      const opt = document.createElement('option');
+      const val = `${lvl.key}:${item.norm}`;
+      opt.value = val;
+      opt.textContent = `📍 ${item.label} (${item.count})`;
+      if (selectedValue === val) {
+        opt.selected = true;
+        hasSelected = true;
+      }
+      group.appendChild(opt);
+    });
+    select.appendChild(group);
+  });
+
+  if (emptyCount > 0) {
+    const opt = document.createElement('option');
+    opt.value = '__empty__';
+    opt.textContent = `មិនទាន់កំណត់ទីតាំង (${emptyCount})`;
+    if (selectedValue === '__empty__') {
+      opt.selected = true;
+      hasSelected = true;
+    }
+    select.appendChild(opt);
+  }
+
+  if (!hasSelected) select.value = 'all';
+}
+
 function renderGiftsTable() {
   const tbody = document.getElementById('gifts-table-body');
   if (!tbody) return;
@@ -1840,6 +1908,11 @@ function renderGiftsTable() {
   const statusFilter = document.getElementById('gift-status-filter')?.value || 'all';
   const currencyFilter = document.getElementById('gift-currency-filter')?.value || 'all';
   const sideFilter = document.getElementById('gift-side-filter')?.value || 'all';
+  const locSelect = document.getElementById('gift-location-filter');
+  const locFilterRaw = locSelect?.value || 'all';
+
+  populateGiftLocationFilter(locFilterRaw);
+  const effectiveLocFilter = locSelect?.value || 'all';
 
   const { byKey: debtByKey } = getGiftDebtSummaryMap();
 
@@ -1873,10 +1946,14 @@ function renderGiftsTable() {
 
   const filtered = state.gifts.filter(g => {
     const matchName = String(g.guest_name || '').toLowerCase().includes(searchQuery) ||
+                      String(g.village || '').toLowerCase().includes(searchQuery) ||
+                      String(g.commune || '').toLowerCase().includes(searchQuery) ||
+                      String(g.district || '').toLowerCase().includes(searchQuery) ||
                       String(g.province || '').toLowerCase().includes(searchQuery) ||
                       String(g.relation || '').toLowerCase().includes(searchQuery) ||
                       String(g.invite_method || '').toLowerCase().includes(searchQuery) ||
-                      String(g.guest_side || '').toLowerCase().includes(searchQuery);
+                      String(g.guest_side || '').toLowerCase().includes(searchQuery) ||
+                      String(g.note || '').toLowerCase().includes(searchQuery);
     const info = debtByKey.get(getGiftGuestKey(g));
     const matchStatus = statusFilter === 'all' ||
                         (statusFilter === '__multi__'
@@ -1884,7 +1961,16 @@ function renderGiftsTable() {
                           : (g.status || 'ជំពាក់ដៃយើង') === statusFilter);
     const matchCurrency = currencyFilter === 'all' || g.currency === currencyFilter;
     const matchSide = sideFilter === 'all' || g.guest_side === sideFilter;
-    return matchName && matchStatus && matchCurrency && matchSide;
+    let matchLoc = true;
+    if (effectiveLocFilter === '__empty__') {
+      matchLoc = !String(g.village || g.commune || g.district || g.province || '').trim();
+    } else if (effectiveLocFilter !== 'all' && effectiveLocFilter.includes(':')) {
+      const colonIdx = effectiveLocFilter.indexOf(':');
+      const lvlKey = effectiveLocFilter.slice(0, colonIdx);
+      const targetNorm = effectiveLocFilter.slice(colonIdx + 1);
+      matchLoc = normalizeInvLocationKey(g[lvlKey]) === targetNorm;
+    }
+    return matchName && matchStatus && matchCurrency && matchSide && matchLoc;
   });
 
   document.getElementById('gift-filter-count').textContent = `បង្ហាញ ${filtered.length} នៃចំណងដៃសរុប ${state.gifts.length}`;
@@ -4035,6 +4121,8 @@ function initEventListeners() {
   if (giftCurrFilter) giftCurrFilter.addEventListener('change', () => { state.giftPage = 1; renderGiftsTable(); });
   const giftSideFilter = document.getElementById('gift-side-filter');
   if (giftSideFilter) giftSideFilter.addEventListener('change', () => { state.giftPage = 1; renderGiftsTable(); });
+  const giftLocationFilter = document.getElementById('gift-location-filter');
+  if (giftLocationFilter) giftLocationFilter.addEventListener('change', () => { state.giftPage = 1; renderGiftsTable(); });
 
   const expSearch = document.getElementById('expense-search-input');
   if (expSearch) expSearch.addEventListener('input', renderExpensesTable);

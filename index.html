@@ -771,7 +771,7 @@
         <div class="bg-white p-5 rounded-3xl shadow-sm border border-pink-100 flex flex-col md:flex-row items-center justify-between gap-4">
           <div class="w-full md:w-80 relative">
             <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-3 text-gray-400 text-xs"></i>
-            <input type="text" id="gift-search-input" placeholder="ស្វែងរកតាមឈ្មោះ, ខេត្ត, ទំនាក់ទំនង..." 
+            <input type="text" id="gift-search-input" placeholder="ស្វែងរកតាមឈ្មោះ, ភូមិ, ឃុំ, ខេត្ត..." 
               class="w-full pl-9 pr-4 py-2 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-pink-500 text-xs sm:text-sm">
           </div>
 
@@ -798,6 +798,11 @@
               <option value="all">រូបិយប័ណ្ណទាំងអស់</option>
               <option value="USD">USD ($)</option>
               <option value="KHR">KHR (៛)</option>
+            </select>
+
+            <!-- Filter by Location (ភូមិ / ឃុំ / ស្រុក / ខេត្ត) -->
+            <select id="gift-location-filter" class="col-span-2 sm:col-span-1 w-full sm:w-auto max-w-full sm:max-w-[220px] px-3 py-2 rounded-xl border border-pink-200 text-xs font-medium bg-pink-50/40 focus:outline-none focus:ring-2 focus:ring-pink-500">
+              <option value="all">📍 ភូមិ/ឃុំ/ខេត្តទាំងអស់</option>
             </select>
 
             <!-- Export Wedding Souvenir Book Button -->
@@ -1711,7 +1716,7 @@
   </div>
 
   <!-- Core JavaScript -->
-  <script src="js/app.js?v=20261226d"></script>
+  <script src="js/app.js?v=20261226e"></script>
 </body>
 </html>
 
