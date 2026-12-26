@@ -590,62 +590,84 @@ function populateVillages(communeId, selectedVillageId = '') {
 // GIFT QUICK LOCATION CHIPS (ខេត្ត / ស្រុក / ឃុំ / ភូមិ)
 // ==========================================
 
-function formatGiftLocationLabel(loc) {
-  return [loc.village, loc.commune, loc.district, loc.province]
-    .map(v => String(v || '').trim())
-    .filter(Boolean)
-    .join(', ');
-}
-
-function getGiftQuickLocationsStorage() {
+function getGiftLevelChipsMap() {
   try {
-    const parsed = JSON.parse(localStorage.getItem('wedding_gift_quick_locations') || '[]');
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed = JSON.parse(localStorage.getItem('wedding_gift_level_chips') || '{}');
+    return (parsed && typeof parsed === 'object') ? parsed : {};
   } catch (e) {
-    return [];
+    return {};
   }
 }
 
-function getHiddenGiftQuickLocations() {
+function getHiddenGiftLevelChipsMap() {
   try {
-    const parsed = JSON.parse(localStorage.getItem('wedding_gift_hidden_quick_locations') || '[]');
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed = JSON.parse(localStorage.getItem('wedding_gift_hidden_level_chips') || '{}');
+    return (parsed && typeof parsed === 'object') ? parsed : {};
   } catch (e) {
-    return [];
+    return {};
+  }
+}
+
+function getGiftChipBucketKey(type, parentName = '') {
+  const p = String(parentName || '').trim().replace(/^(រាជធានី|ខេត្ត)/, '').trim().toLowerCase();
+  return type === 'Province' ? 'Province' : `${type}:${p}`;
+}
+
+function saveGiftLevelChip(type, name, parentName = '') {
+  const cleanName = String(name || '').trim();
+  if (!cleanName) return;
+  const key = getGiftChipBucketKey(type, parentName);
+
+  const map = getGiftLevelChipsMap();
+  const list = Array.isArray(map[key]) ? map[key].filter(n => n !== cleanName) : [];
+  list.unshift(cleanName);
+  map[key] = list.slice(0, 20);
+  localStorage.setItem('wedding_gift_level_chips', JSON.stringify(map));
+
+  const hiddenMap = getHiddenGiftLevelChipsMap();
+  if (Array.isArray(hiddenMap[key])) {
+    hiddenMap[key] = hiddenMap[key].filter(n => n !== cleanName);
+    localStorage.setItem('wedding_gift_hidden_level_chips', JSON.stringify(hiddenMap));
   }
 }
 
 function saveGiftQuickLocation(loc) {
-  const clean = {
-    province: String(loc.province || '').trim(),
-    district: String(loc.district || '').trim(),
-    commune: String(loc.commune || '').trim(),
-    village: String(loc.village || '').trim()
-  };
-  const label = formatGiftLocationLabel(clean);
-  if (!label) return;
+  const prov = String(loc.province || '').trim();
+  const dist = String(loc.district || '').trim();
+  const com = String(loc.commune || '').trim();
+  const vil = String(loc.village || '').trim();
 
-  let saved = getGiftQuickLocationsStorage().filter(item => formatGiftLocationLabel(item) !== label);
-  saved.unshift(clean);
-  if (saved.length > 20) saved = saved.slice(0, 20);
-  localStorage.setItem('wedding_gift_quick_locations', JSON.stringify(saved));
-
-  let hidden = getHiddenGiftQuickLocations().filter(h => h !== label);
-  localStorage.setItem('wedding_gift_hidden_quick_locations', JSON.stringify(hidden));
+  if (prov) saveGiftLevelChip('Province', prov);
+  if (dist && prov) saveGiftLevelChip('District', dist, prov);
+  if (com && dist) saveGiftLevelChip('Commune', com, dist);
+  if (vil && com) saveGiftLevelChip('Village', vil, com);
 }
 
-function removeGiftQuickLocation(label) {
-  const saved = getGiftQuickLocationsStorage().filter(item => formatGiftLocationLabel(item) !== label);
-  localStorage.setItem('wedding_gift_quick_locations', JSON.stringify(saved));
+function removeGiftLevelChip(type, name, parentName = '', isSelected = false) {
+  const cleanName = String(name || '').trim();
+  const key = getGiftChipBucketKey(type, parentName);
 
-  const hidden = getHiddenGiftQuickLocations();
-  if (!hidden.includes(label)) {
-    hidden.push(label);
-    localStorage.setItem('wedding_gift_hidden_quick_locations', JSON.stringify(hidden));
+  const map = getGiftLevelChipsMap();
+  if (Array.isArray(map[key])) {
+    map[key] = map[key].filter(n => n !== cleanName);
+    localStorage.setItem('wedding_gift_level_chips', JSON.stringify(map));
+  }
+
+  const hiddenMap = getHiddenGiftLevelChipsMap();
+  const hiddenList = Array.isArray(hiddenMap[key]) ? hiddenMap[key] : [];
+  if (!hiddenList.includes(cleanName)) {
+    hiddenList.push(cleanName);
+    hiddenMap[key] = hiddenList;
+    localStorage.setItem('wedding_gift_hidden_level_chips', JSON.stringify(hiddenMap));
+  }
+
+  if (isSelected) {
+    clearGiftLocationLevel(type.toLowerCase());
+    return;
   }
 
   renderGiftQuickLocations();
-  showToast(`បានលុប "${label}" ចេញពីបញ្ជីទីតាំងរហ័ស`, 'info');
+  showToast(`បានលុប "${cleanName}" ចេញពីបញ្ជីទីតាំងរហ័ស`, 'info');
 }
 
 function matchGiftLocationOption(type, name, parentId = null) {
@@ -662,31 +684,50 @@ function matchGiftLocationOption(type, name, parentId = null) {
   }) || null;
 }
 
-function applyGiftQuickLocation(loc) {
-  const provObj = matchGiftLocationOption('Province', loc.province);
-  if (!provObj) {
-    showToast(`រកមិនឃើញខេត្ត/ក្រុង "${loc.province}"`, 'warning');
-    return;
-  }
+function getGiftSelectedText(id) {
+  const sel = document.getElementById(id);
+  return sel && sel.selectedIndex > 0 ? sel.options[sel.selectedIndex].text.trim() : '';
+}
 
-  populateProvinces(provObj.id);
-  const distObj = matchGiftLocationOption('District', loc.district, provObj.id);
-  if (distObj) {
-    populateDistricts(provObj.id, distObj.id);
-    const comObj = matchGiftLocationOption('Commune', loc.commune, distObj.id);
-    if (comObj) {
-      populateCommunes(distObj.id, comObj.id);
-      const vilObj = matchGiftLocationOption('Village', loc.village, comObj.id);
-      if (vilObj) {
-        populateVillages(comObj.id, vilObj.id);
-      }
+function selectGiftLevelChip(type, name) {
+  const cleanName = String(name || '').trim();
+  if (!cleanName) return;
+
+  if (type === 'Province') {
+    const provObj = matchGiftLocationOption('Province', cleanName);
+    if (provObj) {
+      populateProvinces(provObj.id);
+      populateDistricts(provObj.id);
+      renderGiftQuickLocations();
+      showToast(`បានជ្រើសរើសខេត្ត "${cleanName}"`, 'info');
     }
-  } else {
-    populateDistricts(provObj.id);
+  } else if (type === 'District') {
+    const provId = document.getElementById('gift-province')?.value || '';
+    const distObj = matchGiftLocationOption('District', cleanName, provId || null);
+    if (distObj) {
+      populateDistricts(distObj.parent_id, distObj.id);
+      populateCommunes(distObj.id);
+      renderGiftQuickLocations();
+      showToast(`បានជ្រើសរើសស្រុក "${cleanName}"`, 'info');
+    }
+  } else if (type === 'Commune') {
+    const distId = document.getElementById('gift-district')?.value || '';
+    const comObj = matchGiftLocationOption('Commune', cleanName, distId || null);
+    if (comObj) {
+      populateCommunes(comObj.parent_id, comObj.id);
+      populateVillages(comObj.id);
+      renderGiftQuickLocations();
+      showToast(`បានជ្រើសរើសឃុំ "${cleanName}"`, 'info');
+    }
+  } else if (type === 'Village') {
+    const comId = document.getElementById('gift-commune')?.value || '';
+    const vilObj = matchGiftLocationOption('Village', cleanName, comId || null);
+    if (vilObj) {
+      populateVillages(vilObj.parent_id, vilObj.id);
+      renderGiftQuickLocations();
+      showToast(`បានជ្រើសរើសភូមិ "${cleanName}"`, 'info');
+    }
   }
-
-  renderGiftQuickLocations();
-  showToast(`បានជ្រើសរើស "${formatGiftLocationLabel(loc)}"`, 'info');
 }
 
 function clearGiftLocationLevel(level) {
@@ -709,102 +750,135 @@ function clearGiftLocationLevel(level) {
   }
 }
 
-function renderGiftQuickLocations() {
-  const selectedContainer = document.getElementById('gift-selected-location-chips');
-  const quickContainer = document.getElementById('gift-quick-locations');
-  if (!quickContainer && !selectedContainer) return;
+function renderGiftChipRow({ containerId, type, parentName, selectedValue, items }) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
 
-  const getSelectedText = id => {
-    const sel = document.getElementById(id);
-    return sel && sel.selectedIndex > 0 ? sel.options[sel.selectedIndex].text.trim() : '';
+  const key = getGiftChipBucketKey(type, parentName);
+  const hiddenMap = getHiddenGiftLevelChipsMap();
+  const hidden = new Set(Array.isArray(hiddenMap[key]) ? hiddenMap[key] : []);
+  const savedMap = getGiftLevelChipsMap();
+  const saved = Array.isArray(savedMap[key]) ? savedMap[key] : [];
+
+  const seen = new Set();
+  const finalItems = [];
+  const addItem = raw => {
+    const val = String(raw || '').trim();
+    if (!val || seen.has(val)) return;
+    // Always keep the currently selected value visible even if previously hidden
+    if (hidden.has(val) && val !== selectedValue) return;
+    seen.add(val);
+    finalItems.push(val);
   };
 
-  // 1. Active selected location chips (appear immediately as dropdowns are chosen)
-  if (selectedContainer) {
-    const activeLevels = [
-      { key: 'province', value: getSelectedText('gift-province') },
-      { key: 'district', value: getSelectedText('gift-district') },
-      { key: 'commune', value: getSelectedText('gift-commune') },
-      { key: 'village', value: getSelectedText('gift-village') }
-    ].filter(item => item.value);
+  if (selectedValue) addItem(selectedValue);
+  saved.forEach(addItem);
+  items.forEach(addItem);
 
-    selectedContainer.innerHTML = '';
-    if (activeLevels.length === 0) {
-      selectedContainer.classList.add('hidden');
-    } else {
-      selectedContainer.classList.remove('hidden');
-      activeLevels.forEach(item => {
-        const pill = document.createElement('div');
-        pill.className = 'inline-flex items-center bg-pink-100/90 border border-pink-300 rounded-lg overflow-hidden text-[11px] font-semibold text-pink-800 shadow-[0_1px_1px_rgba(219,39,119,0.06)] transition';
+  container.innerHTML = '';
+  finalItems.slice(0, 12).forEach(label => {
+    const isSelected = Boolean(selectedValue && label === selectedValue);
+    const pill = document.createElement('div');
+    pill.className = isSelected
+      ? 'inline-flex items-center bg-pink-100 border border-pink-400 rounded-lg overflow-hidden text-[11px] font-semibold text-pink-800 shadow-[0_1px_1px_rgba(219,39,119,0.08)] transition'
+      : 'inline-flex items-center bg-white hover:bg-pink-50 border border-gray-200/80 rounded-lg overflow-hidden text-[11px] font-medium text-gray-700 transition';
 
-        const labelSpan = document.createElement('span');
-        labelSpan.className = 'pl-2 pr-1.5 py-0.5 flex items-center gap-1';
-        labelSpan.innerHTML = `<i class="fa-solid fa-location-dot text-[9px] text-pink-600"></i> <span>${escapeHtml(item.value)}</span>`;
+    const selectBtn = document.createElement('button');
+    selectBtn.type = 'button';
+    selectBtn.className = 'pl-2 pr-1.5 py-0.5 hover:text-pink-700 cursor-pointer flex items-center gap-1';
+    selectBtn.innerHTML = `<i class="fa-solid fa-location-dot text-[9px] ${isSelected ? 'text-pink-600' : 'text-pink-500'}"></i> <span>${escapeHtml(label)}</span>`;
+    selectBtn.onclick = () => {
+      if (isSelected) return;
+      selectGiftLevelChip(type, label);
+    };
 
-        const clearBtn = document.createElement('button');
-        clearBtn.type = 'button';
-        clearBtn.title = 'ដកទីតាំងនេះចេញ';
-        clearBtn.className = 'px-1.5 py-0.5 text-pink-500 hover:text-rose-700 hover:bg-rose-100/80 border-l border-pink-200 cursor-pointer transition';
-        clearBtn.innerHTML = '<i class="fa-solid fa-xmark text-[10px]"></i>';
-        clearBtn.onclick = () => clearGiftLocationLevel(item.key);
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.title = isSelected ? 'ដកទីតាំងនេះចេញ' : 'លុបទីតាំងនេះចេញ';
+    delBtn.className = isSelected
+      ? 'px-1.5 py-0.5 text-pink-500 hover:text-rose-700 hover:bg-rose-100/80 border-l border-pink-200 cursor-pointer transition'
+      : 'px-1.5 py-0.5 text-gray-400 hover:text-rose-600 hover:bg-rose-100/70 border-l border-gray-200/80 cursor-pointer transition';
+    delBtn.innerHTML = '<i class="fa-solid fa-xmark text-[10px]"></i>';
+    delBtn.onclick = (e) => {
+      e.stopPropagation();
+      removeGiftLevelChip(type, label, parentName, isSelected);
+    };
 
-        pill.appendChild(labelSpan);
-        pill.appendChild(clearBtn);
-        selectedContainer.appendChild(pill);
-      });
-    }
-  }
+    pill.appendChild(selectBtn);
+    pill.appendChild(delBtn);
+    container.appendChild(pill);
+  });
+}
 
-  // 2. Saved & Preset Quick Location Chips
-  if (quickContainer) {
-    const hidden = new Set(getHiddenGiftQuickLocations());
-    const defaultPresets = ['រាជធានីភ្នំពេញ', 'ពោធិ៍សាត់', 'បាត់ដំបង', 'សៀមរាប', 'កំពង់ចាម', 'កណ្តាល']
-      .map(p => ({ province: p, district: '', commune: '', village: '' }));
-    const saved = getGiftQuickLocationsStorage();
-    const fromGifts = (state.gifts || [])
-      .filter(g => g && g.province)
-      .map(g => ({
-        province: String(g.province || '').trim(),
-        district: String(g.district || '').trim(),
-        commune: String(g.commune || '').trim(),
-        village: String(g.village || '').trim()
-      }));
+function renderGiftQuickLocations() {
+  const provId = document.getElementById('gift-province')?.value || '';
+  const distId = document.getElementById('gift-district')?.value || '';
+  const comId = document.getElementById('gift-commune')?.value || '';
 
-    const seen = new Set();
-    const chips = [];
-    [...saved, ...fromGifts, ...defaultPresets].forEach(loc => {
-      const label = formatGiftLocationLabel(loc);
-      if (!label || hidden.has(label) || seen.has(label)) return;
-      seen.add(label);
-      chips.push({ ...loc, label });
-    });
+  const provName = getGiftSelectedText('gift-province');
+  const distName = getGiftSelectedText('gift-district');
+  const comName = getGiftSelectedText('gift-commune');
+  const vilName = getGiftSelectedText('gift-village');
 
-    quickContainer.innerHTML = '';
-    chips.slice(0, 12).forEach(chip => {
-      const pill = document.createElement('div');
-      pill.className = 'inline-flex items-center bg-white hover:bg-pink-50 border border-gray-200/80 rounded-lg overflow-hidden text-[11px] font-medium text-gray-700 transition';
+  const stripPrefix = s => String(s || '').replace(/^(រាជធានី|ខេត្ត)/, '').trim().toLowerCase();
+  const sameText = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  const sameProv = (a, b) => stripPrefix(a) === stripPrefix(b);
 
-      const selectBtn = document.createElement('button');
-      selectBtn.type = 'button';
-      selectBtn.className = 'pl-2 pr-1.5 py-0.5 hover:text-pink-700 cursor-pointer flex items-center gap-1';
-      selectBtn.innerHTML = `<i class="fa-solid fa-location-dot text-[9px] text-pink-500"></i> <span>${escapeHtml(chip.label)}</span>`;
-      selectBtn.onclick = () => applyGiftQuickLocation(chip);
+  // 1. Province chips (right under ខេត្ត dropdown)
+  const defaultProvinces = ['រាជធានីភ្នំពេញ', 'ពោធិ៍សាត់', 'បាត់ដំបង', 'សៀមរាប', 'កំពង់ចាម', 'កណ្តាល'];
+  const giftProvinces = (state.gifts || []).map(g => g && g.province).filter(Boolean);
+  renderGiftChipRow({
+    containerId: 'gift-province-chips',
+    type: 'Province',
+    parentName: '',
+    selectedValue: provName,
+    items: [...giftProvinces, ...defaultProvinces]
+  });
 
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.title = 'លុបទីតាំងនេះចេញ';
-      delBtn.className = 'px-1.5 py-0.5 text-gray-400 hover:text-rose-600 hover:bg-rose-100/70 border-l border-gray-200/80 cursor-pointer transition';
-      delBtn.innerHTML = '<i class="fa-solid fa-xmark text-[10px]"></i>';
-      delBtn.onclick = (e) => {
-        e.stopPropagation();
-        removeGiftQuickLocation(chip.label);
-      };
+  // 2. District chips (right under ស្រុក dropdown — scoped to selected Province)
+  const distItems = provId
+    ? [
+        ...state.locations.filter(l => l.type === 'District' && l.parent_id === provId).map(l => l.name_kh),
+        ...(state.gifts || []).filter(g => g && g.district && sameProv(g.province, provName)).map(g => g.district)
+      ]
+    : [];
+  renderGiftChipRow({
+    containerId: 'gift-district-chips',
+    type: 'District',
+    parentName: provName,
+    selectedValue: distName,
+    items: distItems
+  });
 
-      pill.appendChild(selectBtn);
-      pill.appendChild(delBtn);
-      quickContainer.appendChild(pill);
-    });
-  }
+  // 3. Commune chips (right under ឃុំ dropdown — scoped to selected District)
+  const comItems = distId
+    ? [
+        ...state.locations.filter(l => l.type === 'Commune' && l.parent_id === distId).map(l => l.name_kh),
+        ...(state.gifts || []).filter(g => g && g.commune && sameText(g.district, distName)).map(g => g.commune)
+      ]
+    : [];
+  renderGiftChipRow({
+    containerId: 'gift-commune-chips',
+    type: 'Commune',
+    parentName: distName,
+    selectedValue: comName,
+    items: comItems
+  });
+
+  // 4. Village chips (right under ភូមិ dropdown — scoped to selected Commune)
+  const vilItems = comId
+    ? [
+        ...state.locations.filter(l => l.type === 'Village' && l.parent_id === comId).map(l => l.name_kh),
+        ...(state.gifts || []).filter(g => g && g.village && sameText(g.commune, comName)).map(g => g.village)
+      ]
+    : [];
+  renderGiftChipRow({
+    containerId: 'gift-village-chips',
+    type: 'Village',
+    parentName: comName,
+    selectedValue: vilName,
+    items: vilItems
+  });
 }
 
 // ==========================================
@@ -917,13 +991,17 @@ async function handleSaveNewLocation(e) {
   // 3. Refresh dropdowns and pre-select the full parent chain + newly added item
   const findLoc = id => state.locations.find(l => String(l.id) === String(id));
   if (type === 'Province') {
+    saveGiftLevelChip('Province', nameKh);
     populateProvinces(newLocationObj.id);
   } else if (type === 'District') {
+    const prov = findLoc(parentId);
+    if (prov) saveGiftLevelChip('District', nameKh, prov.name_kh);
     populateProvinces(parentId);
     populateDistricts(parentId, newLocationObj.id);
   } else if (type === 'Commune') {
     const dist = findLoc(parentId);
     if (dist && dist.parent_id) {
+      saveGiftLevelChip('Commune', nameKh, dist.name_kh);
       populateProvinces(dist.parent_id);
       populateDistricts(dist.parent_id, dist.id);
     }
@@ -931,6 +1009,7 @@ async function handleSaveNewLocation(e) {
   } else if (type === 'Village') {
     const com = findLoc(parentId);
     if (com) {
+      saveGiftLevelChip('Village', nameKh, com.name_kh);
       const dist = findLoc(com.parent_id);
       if (dist && dist.parent_id) {
         populateProvinces(dist.parent_id);
