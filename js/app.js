@@ -114,6 +114,7 @@ function initApp() {
   initLocations();
   initEventListeners();
   loadSavedAvatar();
+  renderGiftQuickLocations();
   checkAuth();
 }
 
@@ -581,6 +582,229 @@ function populateVillages(communeId, selectedVillageId = '') {
     }
     select.appendChild(opt);
   });
+
+  renderGiftQuickLocations();
+}
+
+// ==========================================
+// GIFT QUICK LOCATION CHIPS (ខេត្ត / ស្រុក / ឃុំ / ភូមិ)
+// ==========================================
+
+function formatGiftLocationLabel(loc) {
+  return [loc.village, loc.commune, loc.district, loc.province]
+    .map(v => String(v || '').trim())
+    .filter(Boolean)
+    .join(', ');
+}
+
+function getGiftQuickLocationsStorage() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('wedding_gift_quick_locations') || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function getHiddenGiftQuickLocations() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('wedding_gift_hidden_quick_locations') || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveGiftQuickLocation(loc) {
+  const clean = {
+    province: String(loc.province || '').trim(),
+    district: String(loc.district || '').trim(),
+    commune: String(loc.commune || '').trim(),
+    village: String(loc.village || '').trim()
+  };
+  const label = formatGiftLocationLabel(clean);
+  if (!label) return;
+
+  let saved = getGiftQuickLocationsStorage().filter(item => formatGiftLocationLabel(item) !== label);
+  saved.unshift(clean);
+  if (saved.length > 20) saved = saved.slice(0, 20);
+  localStorage.setItem('wedding_gift_quick_locations', JSON.stringify(saved));
+
+  let hidden = getHiddenGiftQuickLocations().filter(h => h !== label);
+  localStorage.setItem('wedding_gift_hidden_quick_locations', JSON.stringify(hidden));
+}
+
+function removeGiftQuickLocation(label) {
+  const saved = getGiftQuickLocationsStorage().filter(item => formatGiftLocationLabel(item) !== label);
+  localStorage.setItem('wedding_gift_quick_locations', JSON.stringify(saved));
+
+  const hidden = getHiddenGiftQuickLocations();
+  if (!hidden.includes(label)) {
+    hidden.push(label);
+    localStorage.setItem('wedding_gift_hidden_quick_locations', JSON.stringify(hidden));
+  }
+
+  renderGiftQuickLocations();
+  showToast(`បានលុប "${label}" ចេញពីបញ្ជីទីតាំងរហ័ស`, 'info');
+}
+
+function matchGiftLocationOption(type, name, parentId = null) {
+  if (!name) return null;
+  const target = String(name).trim();
+  const stripPrefix = s => s.replace(/^(រាជធានី|ខេត្ត)/, '').trim();
+  const targetStripped = stripPrefix(target);
+
+  return state.locations.find(l => {
+    if (l.type !== type) return false;
+    if (parentId !== null && l.parent_id !== parentId) return false;
+    const candidate = String(l.name_kh || '').trim();
+    return candidate === target || (type === 'Province' && stripPrefix(candidate) === targetStripped);
+  }) || null;
+}
+
+function applyGiftQuickLocation(loc) {
+  const provObj = matchGiftLocationOption('Province', loc.province);
+  if (!provObj) {
+    showToast(`រកមិនឃើញខេត្ត/ក្រុង "${loc.province}"`, 'warning');
+    return;
+  }
+
+  populateProvinces(provObj.id);
+  const distObj = matchGiftLocationOption('District', loc.district, provObj.id);
+  if (distObj) {
+    populateDistricts(provObj.id, distObj.id);
+    const comObj = matchGiftLocationOption('Commune', loc.commune, distObj.id);
+    if (comObj) {
+      populateCommunes(distObj.id, comObj.id);
+      const vilObj = matchGiftLocationOption('Village', loc.village, comObj.id);
+      if (vilObj) {
+        populateVillages(comObj.id, vilObj.id);
+      }
+    }
+  } else {
+    populateDistricts(provObj.id);
+  }
+
+  renderGiftQuickLocations();
+  showToast(`បានជ្រើសរើស "${formatGiftLocationLabel(loc)}"`, 'info');
+}
+
+function clearGiftLocationLevel(level) {
+  if (level === 'province') {
+    const el = document.getElementById('gift-province');
+    if (el) el.value = '';
+    onProvinceChange();
+  } else if (level === 'district') {
+    const el = document.getElementById('gift-district');
+    if (el) el.value = '';
+    onDistrictChange();
+  } else if (level === 'commune') {
+    const el = document.getElementById('gift-commune');
+    if (el) el.value = '';
+    onCommuneChange();
+  } else if (level === 'village') {
+    const el = document.getElementById('gift-village');
+    if (el) el.value = '';
+    renderGiftQuickLocations();
+  }
+}
+
+function renderGiftQuickLocations() {
+  const selectedContainer = document.getElementById('gift-selected-location-chips');
+  const quickContainer = document.getElementById('gift-quick-locations');
+  if (!quickContainer && !selectedContainer) return;
+
+  const getSelectedText = id => {
+    const sel = document.getElementById(id);
+    return sel && sel.selectedIndex > 0 ? sel.options[sel.selectedIndex].text.trim() : '';
+  };
+
+  // 1. Active selected location chips (appear immediately as dropdowns are chosen)
+  if (selectedContainer) {
+    const activeLevels = [
+      { key: 'province', value: getSelectedText('gift-province') },
+      { key: 'district', value: getSelectedText('gift-district') },
+      { key: 'commune', value: getSelectedText('gift-commune') },
+      { key: 'village', value: getSelectedText('gift-village') }
+    ].filter(item => item.value);
+
+    selectedContainer.innerHTML = '';
+    if (activeLevels.length === 0) {
+      selectedContainer.classList.add('hidden');
+    } else {
+      selectedContainer.classList.remove('hidden');
+      activeLevels.forEach(item => {
+        const pill = document.createElement('div');
+        pill.className = 'inline-flex items-center bg-pink-100/90 border border-pink-300 rounded-lg overflow-hidden text-[11px] font-semibold text-pink-800 shadow-[0_1px_1px_rgba(219,39,119,0.06)] transition';
+
+        const labelSpan = document.createElement('span');
+        labelSpan.className = 'pl-2 pr-1.5 py-0.5 flex items-center gap-1';
+        labelSpan.innerHTML = `<i class="fa-solid fa-location-dot text-[9px] text-pink-600"></i> <span>${escapeHtml(item.value)}</span>`;
+
+        const clearBtn = document.createElement('button');
+        clearBtn.type = 'button';
+        clearBtn.title = 'ដកទីតាំងនេះចេញ';
+        clearBtn.className = 'px-1.5 py-0.5 text-pink-500 hover:text-rose-700 hover:bg-rose-100/80 border-l border-pink-200 cursor-pointer transition';
+        clearBtn.innerHTML = '<i class="fa-solid fa-xmark text-[10px]"></i>';
+        clearBtn.onclick = () => clearGiftLocationLevel(item.key);
+
+        pill.appendChild(labelSpan);
+        pill.appendChild(clearBtn);
+        selectedContainer.appendChild(pill);
+      });
+    }
+  }
+
+  // 2. Saved & Preset Quick Location Chips
+  if (quickContainer) {
+    const hidden = new Set(getHiddenGiftQuickLocations());
+    const defaultPresets = ['រាជធានីភ្នំពេញ', 'ពោធិ៍សាត់', 'បាត់ដំបង', 'សៀមរាប', 'កំពង់ចាម', 'កណ្តាល']
+      .map(p => ({ province: p, district: '', commune: '', village: '' }));
+    const saved = getGiftQuickLocationsStorage();
+    const fromGifts = (state.gifts || [])
+      .filter(g => g && g.province)
+      .map(g => ({
+        province: String(g.province || '').trim(),
+        district: String(g.district || '').trim(),
+        commune: String(g.commune || '').trim(),
+        village: String(g.village || '').trim()
+      }));
+
+    const seen = new Set();
+    const chips = [];
+    [...saved, ...fromGifts, ...defaultPresets].forEach(loc => {
+      const label = formatGiftLocationLabel(loc);
+      if (!label || hidden.has(label) || seen.has(label)) return;
+      seen.add(label);
+      chips.push({ ...loc, label });
+    });
+
+    quickContainer.innerHTML = '';
+    chips.slice(0, 12).forEach(chip => {
+      const pill = document.createElement('div');
+      pill.className = 'inline-flex items-center bg-white hover:bg-pink-50 border border-gray-200/80 rounded-lg overflow-hidden text-[11px] font-medium text-gray-700 transition';
+
+      const selectBtn = document.createElement('button');
+      selectBtn.type = 'button';
+      selectBtn.className = 'pl-2 pr-1.5 py-0.5 hover:text-pink-700 cursor-pointer flex items-center gap-1';
+      selectBtn.innerHTML = `<i class="fa-solid fa-location-dot text-[9px] text-pink-500"></i> <span>${escapeHtml(chip.label)}</span>`;
+      selectBtn.onclick = () => applyGiftQuickLocation(chip);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.title = 'លុបទីតាំងនេះចេញ';
+      delBtn.className = 'px-1.5 py-0.5 text-gray-400 hover:text-rose-600 hover:bg-rose-100/70 border-l border-gray-200/80 cursor-pointer transition';
+      delBtn.innerHTML = '<i class="fa-solid fa-xmark text-[10px]"></i>';
+      delBtn.onclick = (e) => {
+        e.stopPropagation();
+        removeGiftQuickLocation(chip.label);
+      };
+
+      pill.appendChild(selectBtn);
+      pill.appendChild(delBtn);
+      quickContainer.appendChild(pill);
+    });
+  }
 }
 
 // ==========================================
@@ -690,14 +914,30 @@ async function handleSaveNewLocation(e) {
   showToast(`បានបន្ថែម ${nameKh} ជោគជ័យ!`, 'success');
   closeLocationModal();
 
-  // 3. Refresh dropdowns and pre-select the newly added item
+  // 3. Refresh dropdowns and pre-select the full parent chain + newly added item
+  const findLoc = id => state.locations.find(l => String(l.id) === String(id));
   if (type === 'Province') {
     populateProvinces(newLocationObj.id);
   } else if (type === 'District') {
+    populateProvinces(parentId);
     populateDistricts(parentId, newLocationObj.id);
   } else if (type === 'Commune') {
+    const dist = findLoc(parentId);
+    if (dist && dist.parent_id) {
+      populateProvinces(dist.parent_id);
+      populateDistricts(dist.parent_id, dist.id);
+    }
     populateCommunes(parentId, newLocationObj.id);
   } else if (type === 'Village') {
+    const com = findLoc(parentId);
+    if (com) {
+      const dist = findLoc(com.parent_id);
+      if (dist && dist.parent_id) {
+        populateProvinces(dist.parent_id);
+        populateDistricts(dist.parent_id, dist.id);
+      }
+      populateCommunes(com.parent_id, com.id);
+    }
     populateVillages(parentId, newLocationObj.id);
   }
 }
@@ -861,6 +1101,10 @@ async function handleGiftSubmit(e) {
     village: village,
     note: note
   };
+
+  if (province || district || commune || village) {
+    saveGiftQuickLocation({ province, district, commune, village });
+  }
 
   if (state.editingGiftId) {
     // UPDATE OPERATION
@@ -3389,6 +3633,9 @@ function initEventListeners() {
 
   const comSelect = document.getElementById('gift-commune');
   if (comSelect) comSelect.addEventListener('change', onCommuneChange);
+
+  const vilSelect = document.getElementById('gift-village');
+  if (vilSelect) vilSelect.addEventListener('change', renderGiftQuickLocations);
 
   const cancelGiftBtn = document.getElementById('gift-cancel-edit-btn');
   if (cancelGiftBtn) cancelGiftBtn.addEventListener('click', cancelGiftEditAndBack);
