@@ -2135,42 +2135,119 @@ function updateGiftCardHighlights(statusFilter) {
   }
 }
 
+// Canonical village spelling aliases (unifies typos & whitespace variants)
+const GIFT_VILLAGE_ALIASES = {
+  'បាកព្រីង': 'បាក់ព្រីង',
+  'ត្រពាងសង្កែ': 'ត្រពាំងសង្កែ',
+  'អណ្តុងសំបូរ': 'អណ្តូងសំបួរ',
+  'អណ្តូងសំបូរ': 'អណ្តូងសំបួរ'
+};
+
+function normalizeGiftVillageFilterKey(raw) {
+  let k = String(raw || '').trim().replace(/\s+/g, '').toLowerCase()
+    .replace(/^(ភូមិ|ឃុំ|សង្កាត់)/, '');
+  if (!k) return '';
+  const aliasTarget = GIFT_VILLAGE_ALIASES[k];
+  return aliasTarget ? aliasTarget.replace(/\s+/g, '').toLowerCase() : k;
+}
+
+function getCanonicalGiftVillageLabel(raw) {
+  const clean = String(raw || '').trim();
+  if (!clean) return '';
+  const stripped = clean.replace(/\s+/g, '').toLowerCase().replace(/^(ភូមិ|ឃុំ|សង្កាត់)/, '');
+  if (GIFT_VILLAGE_ALIASES[stripped]) return GIFT_VILLAGE_ALIASES[stripped];
+  return clean.replace(/^(ភូមិ|ឃុំ|សង្កាត់)\s*/, '').trim() || clean;
+}
+
+function getGiftVillageGroups() {
+  const groups = new Map();
+  state.gifts.forEach(g => {
+    const rowSeen = new Set();
+    [g.village, g.commune].forEach(fieldVal => {
+      const raw = String(fieldVal || '').trim();
+      if (!raw) return;
+      const key = normalizeGiftVillageFilterKey(raw);
+      if (!key || rowSeen.has(key)) return;
+      rowSeen.add(key);
+
+      if (!groups.has(key)) {
+        groups.set(key, { key, label: getCanonicalGiftVillageLabel(raw), count: 0, labelCounts: new Map(), rawVariants: new Set() });
+      }
+      const entry = groups.get(key);
+      entry.count++;
+      entry.rawVariants.add(raw);
+      const canon = getCanonicalGiftVillageLabel(raw);
+      entry.labelCounts.set(canon, (entry.labelCounts.get(canon) || 0) + 1);
+    });
+  });
+
+  return Array.from(groups.values()).map(entry => {
+    let bestLabel = entry.label;
+    let bestScore = -1;
+    entry.labelCounts.forEach((cnt, lbl) => {
+      const score = cnt * 100 - (lbl.match(/\s/g) || []).length;
+      if (score > bestScore) {
+        bestScore = score;
+        bestLabel = lbl;
+      }
+    });
+    return { key: entry.key, label: bestLabel, count: entry.count, rawVariants: Array.from(entry.rawVariants) };
+  }).sort((a, b) => a.label.localeCompare(b.label, 'km'));
+}
+
 function populateGiftLocationFilter(selectedValue = 'all') {
   const select = document.getElementById('gift-location-filter');
   if (!select) return;
 
-  const levels = [
-    { key: 'village', field: 'village', label: 'ភូមិ (Village)' },
-    { key: 'commune', field: 'commune', label: 'ឃុំ/សង្កាត់ (Commune)' },
-    { key: 'district', field: 'district', label: 'ស្រុក/ខណ្ឌ (District)' },
-    { key: 'province', field: 'province', label: 'ខេត្ត/ក្រុង (Province)' }
-  ];
-
-  const maps = {};
-  levels.forEach(lvl => { maps[lvl.key] = new Map(); });
+  const villageGroups = getGiftVillageGroups();
+  const distMap = new Map();
+  const provMap = new Map();
   let emptyCount = 0;
 
   state.gifts.forEach(g => {
-    let hasAny = false;
-    levels.forEach(lvl => {
-      const raw = String(g[lvl.field] || '').trim();
-      if (!raw) return;
-      hasAny = true;
-      const norm = normalizeInvLocationKey(raw);
-      if (!maps[lvl.key].has(norm)) {
-        maps[lvl.key].set(norm, { norm, label: raw, count: 0 });
-      }
-      maps[lvl.key].get(norm).count++;
-    });
-    if (!hasAny) emptyCount++;
+    const v = String(g.village || '').trim();
+    const c = String(g.commune || '').trim();
+    const d = String(g.district || '').trim();
+    const p = String(g.province || '').trim();
+    if (!v && !c && !d && !p) emptyCount++;
+
+    if (d) {
+      const norm = normalizeInvLocationKey(d);
+      if (!distMap.has(norm)) distMap.set(norm, { norm, label: d, count: 0 });
+      distMap.get(norm).count++;
+    }
+    if (p) {
+      const norm = normalizeInvLocationKey(p);
+      if (!provMap.has(norm)) provMap.set(norm, { norm, label: p, count: 0 });
+      provMap.get(norm).count++;
+    }
   });
 
-  select.innerHTML = '<option value="all">📍 ភូមិ/ឃុំ/ខេត្តទាំងអស់</option>';
+  select.innerHTML = '<option value="all">📍 ភូមិ/ស្រុក/ខេត្តទាំងអស់</option>';
   let hasSelected = selectedValue === 'all';
 
-  levels.forEach(lvl => {
-    const entries = Array.from(maps[lvl.key].values())
-      .sort((a, b) => a.label.localeCompare(b.label, 'km'));
+  if (villageGroups.length > 0) {
+    const group = document.createElement('optgroup');
+    group.label = 'ភូមិ (រួមបញ្ចូលឃុំ/សង្កាត់)';
+    villageGroups.forEach(item => {
+      const opt = document.createElement('option');
+      const val = `village:${item.key}`;
+      opt.value = val;
+      opt.textContent = `📍 ${item.label} (${item.count})`;
+      if (selectedValue === val) {
+        opt.selected = true;
+        hasSelected = true;
+      }
+      group.appendChild(opt);
+    });
+    select.appendChild(group);
+  }
+
+  [
+    { key: 'district', label: 'ស្រុក/ខណ្ឌ (District)', map: distMap },
+    { key: 'province', label: 'ខេត្ត/ក្រុង (Province)', map: provMap }
+  ].forEach(lvl => {
+    const entries = Array.from(lvl.map.values()).sort((a, b) => a.label.localeCompare(b.label, 'km'));
     if (entries.length === 0) return;
 
     const group = document.createElement('optgroup');
@@ -2201,6 +2278,217 @@ function populateGiftLocationFilter(selectedValue = 'all') {
   }
 
   if (!hasSelected) select.value = 'all';
+}
+
+function getGiftAutoCleanPlan() {
+  const updates = [];
+  let moveCount = 0;
+  let dedupeCount = 0;
+
+  state.gifts.forEach(g => {
+    const origV = String(g.village || '').trim();
+    const origC = String(g.commune || '').trim();
+    let newV = origV;
+    let newC = origC;
+    let changed = false;
+
+    if (!origV && origC) {
+      newV = getCanonicalGiftVillageLabel(origC);
+      newC = '';
+      moveCount++;
+      changed = true;
+    } else if (origV) {
+      const canonV = getCanonicalGiftVillageLabel(origV);
+      if (canonV !== origV) {
+        newV = canonV;
+        dedupeCount++;
+        changed = true;
+      }
+      if (origC && normalizeGiftVillageFilterKey(origC) === normalizeGiftVillageFilterKey(newV)) {
+        newC = '';
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      updates.push({ id: g.id, village: newV, commune: newC, origV, origC });
+    }
+  });
+
+  return { updates, moveCount, dedupeCount };
+}
+
+function openGiftLocationsManagerModal() {
+  renderGiftLocationsManagerList();
+  const modal = document.getElementById('gift-locations-manager-modal');
+  if (modal) {
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+}
+
+function closeGiftLocationsManagerModal() {
+  const modal = document.getElementById('gift-locations-manager-modal');
+  if (modal) {
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+  }
+}
+
+function renderGiftLocationsManagerList() {
+  const autoBox = document.getElementById('gift-locations-auto-clean-box');
+  const container = document.getElementById('gift-locations-manager-list');
+  if (!container) return;
+
+  const plan = getGiftAutoCleanPlan();
+  if (autoBox) {
+    if (plan.updates.length > 0) {
+      autoBox.innerHTML = `
+        <div class="p-3 rounded-2xl bg-gradient-to-r from-amber-50 to-pink-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="text-xs text-amber-900">
+            <div class="font-bold flex items-center gap-1.5">
+              <i class="fa-solid fa-wand-magic-sparkles text-amber-600"></i>
+              <span>រកឃើញទិន្នន័យត្រូវរៀបចំ ${plan.updates.length} កំណត់ត្រា</span>
+            </div>
+            <div class="text-[11px] text-amber-800 mt-0.5">
+              ផ្ទេរ ឃុំ→ភូមិ: <strong>${plan.moveCount}</strong> • កែឈ្មោះស្ទួន: <strong>${plan.dedupeCount}</strong>
+            </div>
+          </div>
+          <button type="button" onclick="confirmAutoCleanGiftVillages()"
+            class="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-600 hover:to-rose-600 text-white text-xs font-bold shadow-sm transition whitespace-nowrap cursor-pointer">
+            🧹 បង្រួមស្វ័យប្រវត្តិ
+          </button>
+        </div>
+      `;
+    } else {
+      autoBox.innerHTML = `
+        <div class="p-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold flex items-center gap-1.5">
+          <i class="fa-solid fa-circle-check text-emerald-600"></i>
+          <span>ឈ្មោះភូមិស្អាតរួចរាល់! មិនមានឈ្មោះស្ទួន ឬឃុំទទេត្រូវផ្ទេរទេ។</span>
+        </div>
+      `;
+    }
+  }
+
+  const villageGroups = getGiftVillageGroups();
+  if (villageGroups.length === 0) {
+    container.innerHTML = '<div class="p-6 text-center text-gray-400 text-xs">មិនទាន់មានឈ្មោះភូមិក្នុងបញ្ជីចំណងដៃនៅឡើយទេ</div>';
+    return;
+  }
+
+  const datalistId = 'gift-loc-mgr-datalist';
+  const datalistHtml = `
+    <datalist id="${datalistId}">
+      ${villageGroups.map(l => `<option value="${escapeHtml(l.label)}">`).join('')}
+    </datalist>
+  `;
+
+  container.innerHTML = datalistHtml + villageGroups.map((loc, idx) => `
+    <div class="p-3 rounded-2xl bg-gray-50 border border-gray-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="w-6 h-6 rounded-lg bg-pink-100 text-pink-700 text-xs font-bold flex items-center justify-center shrink-0">${idx + 1}</span>
+        <div class="min-w-0">
+          <div class="font-bold text-gray-900 text-sm truncate">${escapeHtml(loc.label)}</div>
+          <div class="text-[11px] text-gray-500">
+            ចំនួន <strong>${loc.count}</strong> ភ្ញៀវ${loc.rawVariants.length > 1 ? ` • <span class="text-amber-700">ឈ្មោះស្ទួន: ${escapeHtml(loc.rawVariants.join(', '))}</span>` : ''}
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
+        <input type="text" id="gift-loc-rename-input-${idx}" list="${datalistId}" value="${escapeHtml(loc.label)}"
+          placeholder="ប្តូរទៅឈ្មោះថ្មី..."
+          class="w-full sm:w-40 px-2.5 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-medium focus:outline-none focus:ring-2 focus:ring-pink-500">
+        <button type="button" onclick="renameOrMergeGiftVillage('${escapeHtml(loc.key).replace(/'/g, "\\'")}', 'gift-loc-rename-input-${idx}')"
+          class="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition whitespace-nowrap cursor-pointer" title="ប្តូរ ឬបង្រួមចូលឈ្មោះថ្មី">
+          <i class="fa-solid fa-pen"></i> ប្តូរ
+        </button>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function applyGiftVillageBatchUpdates(updates, successMsg) {
+  if (!updates.length) return;
+  updates.forEach(u => {
+    const g = state.gifts.find(item => String(item.id) === String(u.id));
+    if (g) {
+      g.village = u.village;
+      g.commune = u.commune;
+    }
+  });
+
+  if (state.apiUrl) {
+    showLoader(true);
+    try {
+      const batchSize = 5;
+      for (let i = 0; i < updates.length; i += batchSize) {
+        const chunk = updates.slice(i, i + batchSize);
+        await Promise.all(chunk.map(u =>
+          callBackend('updateGift', 'POST', { id: u.id, village: u.village, commune: u.commune }, true)
+        ));
+      }
+    } finally {
+      showLoader(false);
+    }
+  }
+
+  renderGiftLocationsManagerList();
+  renderGiftsTable();
+  renderGiftQuickLocations();
+  showToast(successMsg, 'success');
+}
+
+function confirmAutoCleanGiftVillages() {
+  const plan = getGiftAutoCleanPlan();
+  if (plan.updates.length === 0) return;
+
+  openDeleteConfirmModal({
+    title: 'បង្រួមឈ្មោះភូមិ & ផ្ទេរឃុំ→ភូមិ',
+    message: `ប្រព័ន្ធនឹងកែប្រែ ${plan.updates.length} កំណត់ត្រាក្នុង Google Sheets (ផ្ទេរ ឃុំ→ភូមិ ${plan.moveCount} ជួរ ដែលប្រអប់ភូមិទទេ និងបង្រួមឈ្មោះស្ទួនដូចជា បាកព្រីង→បាក់ព្រីង, ត្រពាងសង្កែ→ត្រពាំងសង្កែ, អណ្តុង សំបូរ→អណ្តូងសំបួរ, អណ្តូង ក្រសាំង→អណ្តូងក្រសាំង)។`,
+    itemName: `${plan.updates.length} កំណត់ត្រា`,
+    confirmText: 'បង្រួមឥឡូវ',
+    variant: 'warning',
+    onConfirm: () => applyGiftVillageBatchUpdates(plan.updates, `បានបង្រួមឈ្មោះភូមិ ${plan.updates.length} កំណត់ត្រាជោគជ័យ!`)
+  });
+}
+
+async function renameOrMergeGiftVillage(oldKey, inputId) {
+  const input = document.getElementById(inputId);
+  const newName = input ? input.value.trim() : '';
+  if (!newName) {
+    showToast('សូមបញ្ចូលឈ្មោះភូមិថ្មី!', 'warning');
+    return;
+  }
+
+  const updates = [];
+  state.gifts.forEach(g => {
+    const vMatch = g.village && normalizeGiftVillageFilterKey(g.village) === oldKey;
+    const cMatch = g.commune && normalizeGiftVillageFilterKey(g.commune) === oldKey;
+    if (!vMatch && !cMatch) return;
+
+    let newV = String(g.village || '').trim();
+    let newC = String(g.commune || '').trim();
+    if (vMatch) {
+      newV = newName;
+      if (cMatch) newC = '';
+    } else if (cMatch && !newV) {
+      newV = newName;
+      newC = '';
+    } else if (cMatch) {
+      newC = newName;
+    }
+    updates.push({ id: g.id, village: newV, commune: newC });
+  });
+
+  if (updates.length === 0) return;
+
+  const locSelect = document.getElementById('gift-location-filter');
+  if (locSelect && locSelect.value === `village:${oldKey}`) {
+    locSelect.value = `village:${normalizeGiftVillageFilterKey(newName)}`;
+  }
+
+  await applyGiftVillageBatchUpdates(updates, `បានប្តូរ/បង្រួមភូមិ ${updates.length} កំណត់ត្រាទៅ "${newName}" ជោគជ័យ!`);
 }
 
 function renderGiftsTable() {
@@ -2271,7 +2559,12 @@ function renderGiftsTable() {
       const colonIdx = effectiveLocFilter.indexOf(':');
       const lvlKey = effectiveLocFilter.slice(0, colonIdx);
       const targetNorm = effectiveLocFilter.slice(colonIdx + 1);
-      matchLoc = normalizeInvLocationKey(g[lvlKey]) === targetNorm;
+      if (lvlKey === 'village') {
+        matchLoc = normalizeGiftVillageFilterKey(g.village) === targetNorm ||
+                   normalizeGiftVillageFilterKey(g.commune) === targetNorm;
+      } else {
+        matchLoc = normalizeInvLocationKey(g[lvlKey]) === targetNorm;
+      }
     }
     return matchName && matchStatus && matchCurrency && matchSide && matchLoc;
   });
@@ -4485,7 +4778,7 @@ function initEventListeners() {
   }
 
   // Close modals when clicking backdrop
-  ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'delete-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal', 'inv-locations-manager-modal'].forEach(modalId => {
+  ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'delete-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal', 'inv-locations-manager-modal', 'gift-locations-manager-modal'].forEach(modalId => {
     const modalEl = document.getElementById(modalId);
     if (modalEl) {
       modalEl.addEventListener('click', (e) => {
@@ -4500,7 +4793,7 @@ function initEventListeners() {
   // Close modals on Escape key
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'delete-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal', 'inv-locations-manager-modal'].forEach(modalId => {
+      ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'delete-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal', 'inv-locations-manager-modal', 'gift-locations-manager-modal'].forEach(modalId => {
         const modalEl = document.getElementById(modalId);
         if (modalEl && !modalEl.classList.contains('hidden')) {
           modalEl.classList.add('hidden');
