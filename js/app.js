@@ -471,11 +471,73 @@ async function fetchAllData() {
 // CASCADING DROPDOWNS LOGIC (CRITICAL)
 // ==========================================
 
+function normalizeLocationCompareKey(type, name) {
+  let s = String(name || '').trim().replace(/\s+/g, '').toLowerCase();
+  if (type === 'Province') s = s.replace(/^(រាជធានី|ខេត្ត)/, '');
+  else if (type === 'District') s = s.replace(/^(ស្រុក|ខណ្ឌ)/, '');
+  else if (type === 'Commune') s = s.replace(/^(ឃុំ|សង្កាត់)/, '');
+  else if (type === 'Village') s = s.replace(/^ភូមិ/, '');
+  return s;
+}
+
+function getEquivalentLocationIds(type, id) {
+  const result = new Set();
+  if (!id) return result;
+  result.add(String(id));
+  const target = state.locations.find(l => String(l.id) === String(id));
+  if (!target) return result;
+  const targetKey = normalizeLocationCompareKey(type || target.type, target.name_kh);
+  if (!targetKey) return result;
+  state.locations.forEach(l => {
+    if (l.type === (type || target.type) && normalizeLocationCompareKey(l.type, l.name_kh) === targetKey) {
+      result.add(String(l.id));
+    }
+  });
+  return result;
+}
+
+function dedupeLocationsForDropdown(list, type, selectedIdOrName = '') {
+  const selectedStr = String(selectedIdOrName || '').trim();
+  const byKey = new Map();
+
+  list.forEach(item => {
+    const rawName = String(item?.name_kh || '').trim();
+    if (!rawName) return;
+    const key = normalizeLocationCompareKey(type, rawName);
+    if (!key) return;
+
+    if (!byKey.has(key)) {
+      byKey.set(key, item);
+      return;
+    }
+
+    const existing = byKey.get(key);
+    const existingSelected = Boolean(selectedStr && (existing.id === selectedStr || existing.name_kh === selectedStr));
+    const currentSelected = Boolean(selectedStr && (item.id === selectedStr || item.name_kh === selectedStr));
+
+    if (currentSelected && !existingSelected) {
+      byKey.set(key, item);
+    } else if (!existingSelected && !currentSelected) {
+      // Prefer shorter/cleaner name without redundant prefix (e.g. កោះវត្ត over ភូមិកោះវត្ត)
+      const existingClean = String(existing.name_kh || '').trim();
+      if (rawName.replace(/\s+/g, '').length < existingClean.replace(/\s+/g, '').length) {
+        byKey.set(key, item);
+      }
+    }
+  });
+
+  return Array.from(byKey.values());
+}
+
 function populateProvinces(selectedProvinceId = '') {
   const select = document.getElementById('gift-province');
   if (!select) return;
 
-  const provinces = state.locations.filter(l => l.type === 'Province');
+  const provinces = dedupeLocationsForDropdown(
+    state.locations.filter(l => l.type === 'Province'),
+    'Province',
+    selectedProvinceId
+  );
   select.innerHTML = '<option value="">-- ជ្រើសរើសខេត្ត/ក្រុង --</option>';
 
   provinces.forEach(p => {
@@ -510,7 +572,12 @@ function populateDistricts(provinceId, selectedDistrictId = '') {
     return;
   }
 
-  const districts = state.locations.filter(l => l.type === 'District' && l.parent_id === provinceId);
+  const provIds = getEquivalentLocationIds('Province', provinceId);
+  const districts = dedupeLocationsForDropdown(
+    state.locations.filter(l => l.type === 'District' && provIds.has(String(l.parent_id))),
+    'District',
+    selectedDistrictId
+  );
   districts.forEach(d => {
     const opt = document.createElement('option');
     opt.value = d.id;
@@ -533,27 +600,29 @@ function onDistrictChange() {
 
 function getDistrictIdsForProvince(provinceId) {
   if (!provinceId) return new Set();
+  const provIds = getEquivalentLocationIds('Province', provinceId);
   return new Set(
     state.locations
-      .filter(l => l.type === 'District' && l.parent_id === provinceId)
-      .map(l => l.id)
+      .filter(l => l.type === 'District' && provIds.has(String(l.parent_id)))
+      .map(l => String(l.id))
   );
 }
 
 function getCommuneIdsForScope(districtId, provinceId) {
   if (districtId) {
+    const distIds = getEquivalentLocationIds('District', districtId);
     return new Set(
       state.locations
-        .filter(l => l.type === 'Commune' && l.parent_id === districtId)
-        .map(l => l.id)
+        .filter(l => l.type === 'Commune' && distIds.has(String(l.parent_id)))
+        .map(l => String(l.id))
     );
   }
   if (provinceId) {
     const distIds = getDistrictIdsForProvince(provinceId);
     return new Set(
       state.locations
-        .filter(l => l.type === 'Commune' && distIds.has(l.parent_id))
-        .map(l => l.id)
+        .filter(l => l.type === 'Commune' && distIds.has(String(l.parent_id)))
+        .map(l => String(l.id))
     );
   }
   return new Set();
@@ -566,14 +635,16 @@ function populateCommunes(districtId, selectedCommuneId = '') {
   select.innerHTML = '<option value="">-- ជ្រើសរើសឃុំ/សង្កាត់ --</option>';
 
   const provinceId = document.getElementById('gift-province')?.value || '';
-  let communes = [];
+  let rawCommunes = [];
   if (districtId) {
-    communes = state.locations.filter(l => l.type === 'Commune' && l.parent_id === districtId);
+    const distIds = getEquivalentLocationIds('District', districtId);
+    rawCommunes = state.locations.filter(l => l.type === 'Commune' && distIds.has(String(l.parent_id)));
   } else if (provinceId) {
     // District is optional: list all communes under the selected province
     const distIds = getDistrictIdsForProvince(provinceId);
-    communes = state.locations.filter(l => l.type === 'Commune' && distIds.has(l.parent_id));
+    rawCommunes = state.locations.filter(l => l.type === 'Commune' && distIds.has(String(l.parent_id)));
   }
+  const communes = dedupeLocationsForDropdown(rawCommunes, 'Commune', selectedCommuneId);
 
   communes.forEach(c => {
     const opt = document.createElement('option');
@@ -601,18 +672,20 @@ function populateVillages(communeId, selectedVillageId = '') {
 
   select.innerHTML = '<option value="">-- ជ្រើសរើសភូមិ --</option>';
 
-  let villages = [];
+  let rawVillages = [];
   if (communeId) {
-    villages = state.locations.filter(l => l.type === 'Village' && l.parent_id === communeId);
+    const comIds = getEquivalentLocationIds('Commune', communeId);
+    rawVillages = state.locations.filter(l => l.type === 'Village' && comIds.has(String(l.parent_id)));
   } else {
     // District & Commune are optional: list villages within selected District or Province
     const districtId = document.getElementById('gift-district')?.value || '';
     const provinceId = document.getElementById('gift-province')?.value || '';
     const comIds = getCommuneIdsForScope(districtId, provinceId);
     if (comIds.size > 0) {
-      villages = state.locations.filter(l => l.type === 'Village' && comIds.has(l.parent_id));
+      rawVillages = state.locations.filter(l => l.type === 'Village' && comIds.has(String(l.parent_id)));
     }
   }
+  const villages = dedupeLocationsForDropdown(rawVillages, 'Village', selectedVillageId);
 
   villages.forEach(v => {
     const opt = document.createElement('option');
@@ -842,10 +915,12 @@ function renderGiftChipRow({ containerId, type, parentName, selectedValue, items
   const finalItems = [];
   const addItem = raw => {
     const val = String(raw || '').trim();
-    if (!val || seen.has(val)) return;
+    if (!val) return;
+    const normKey = normalizeLocationCompareKey(type, val);
+    if (!normKey || seen.has(normKey)) return;
     // Always keep the currently selected value visible even if previously hidden
     if (hidden.has(val) && val !== selectedValue) return;
-    seen.add(val);
+    seen.add(normKey);
     finalItems.push(val);
   };
 
@@ -1021,12 +1096,83 @@ function openAddLocationModal(type) {
 
   modal.classList.remove('hidden');
   modal.classList.add('flex');
+  checkLocationDuplicateLive();
+  setTimeout(() => { if (nameInput) nameInput.focus(); }, 50);
 }
 
 function closeLocationModal() {
   const modal = document.getElementById('location-modal');
   modal.classList.add('hidden');
   modal.classList.remove('flex');
+  const warnBox = document.getElementById('modal-loc-dup-warning');
+  if (warnBox) {
+    warnBox.classList.add('hidden');
+    warnBox.innerHTML = '';
+  }
+}
+
+function findDuplicateLocationMatches(type, parentId, nameKh) {
+  const targetKey = normalizeLocationCompareKey(type, nameKh);
+  if (!targetKey) return { sameParent: [], otherParent: [] };
+
+  const parentType = type === 'District' ? 'Province' : (type === 'Commune' ? 'District' : (type === 'Village' ? 'Commune' : ''));
+  const equivParents = parentId ? getEquivalentLocationIds(parentType, parentId) : new Set();
+
+  const sameParent = [];
+  const otherParent = [];
+
+  state.locations.forEach(l => {
+    if (l.type !== type) return;
+    if (normalizeLocationCompareKey(type, l.name_kh) !== targetKey) return;
+    if (type === 'Province' || equivParents.has(String(l.parent_id))) {
+      sameParent.push(l);
+    } else {
+      otherParent.push(l);
+    }
+  });
+
+  return { sameParent, otherParent };
+}
+
+function getLocationParentName(loc) {
+  if (!loc || !loc.parent_id) return '';
+  const parent = state.locations.find(l => String(l.id) === String(loc.parent_id));
+  return parent ? parent.name_kh : '';
+}
+
+function checkLocationDuplicateLive() {
+  const type = document.getElementById('modal-loc-type')?.value || '';
+  const parentId = type === 'Province' ? '' : (document.getElementById('modal-loc-parent')?.value || '');
+  const nameKh = document.getElementById('modal-loc-name')?.value.trim() || '';
+  const warnBox = document.getElementById('modal-loc-dup-warning');
+  if (!warnBox) return;
+
+  const { sameParent, otherParent } = findDuplicateLocationMatches(type, parentId, nameKh);
+  if (sameParent.length === 0 && otherParent.length === 0) {
+    warnBox.classList.add('hidden');
+    warnBox.innerHTML = '';
+    return;
+  }
+
+  warnBox.classList.remove('hidden');
+  if (sameParent.length > 0) {
+    warnBox.className = 'mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-1';
+    warnBox.innerHTML = `
+      <div class="font-bold flex items-center gap-1.5">
+        <i class="fa-solid fa-circle-exclamation text-rose-500"></i>
+        <span>ឈ្មោះ «${escapeHtml(sameParent[0].name_kh)}» មានរួចហើយ! មិនអាចបន្ថែមស្ទួនបានទេ។</span>
+      </div>
+    `;
+  } else {
+    const parentInfo = otherParent.map(o => getLocationParentName(o)).filter(Boolean);
+    warnBox.className = 'mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 space-y-1';
+    warnBox.innerHTML = `
+      <div class="font-bold flex items-center gap-1.5">
+        <i class="fa-solid fa-triangle-exclamation text-amber-600"></i>
+        <span>មានឈ្មោះស្រដៀង/ដូចគ្នា «${escapeHtml(otherParent[0].name_kh)}» រួចហើយ${parentInfo.length ? ` (${escapeHtml(parentInfo.slice(0, 2).join(', '))})` : ''}។</span>
+      </div>
+    `;
+  }
 }
 
 async function handleSaveNewLocation(e) {
@@ -1045,6 +1191,32 @@ async function handleSaveNewLocation(e) {
     return;
   }
 
+  const { sameParent, otherParent } = findDuplicateLocationMatches(type, parentId, nameKh);
+  if (sameParent.length > 0) {
+    const existing = sameParent[0];
+    checkLocationDuplicateLive();
+    showToast(`ឈ្មោះ "${existing.name_kh}" មានរួចហើយ! មិនអាចបន្ថែមស្ទួនបានទេ`, 'warning');
+    return;
+  }
+
+  if (otherParent.length > 0) {
+    const existing = otherParent[0];
+    const pName = getLocationParentName(existing);
+    openDeleteConfirmModal({
+      title: 'រកឃើញឈ្មោះទីតាំងដូចគ្នា',
+      message: `ឈ្មោះ "${existing.name_kh}" មានរួចហើយ${pName ? ` នៅក្នុង "${pName}"` : ''}។ តើបងពិតជាចង់បន្ថែមឈ្មោះនេះម្តងទៀតមែនទេ?`,
+      itemName: nameKh,
+      confirmText: 'បន្ថែមដដែល',
+      variant: 'warning',
+      onConfirm: () => executeSaveNewLocation(type, parentId, nameKh)
+    });
+    return;
+  }
+
+  await executeSaveNewLocation(type, parentId, nameKh);
+}
+
+async function executeSaveNewLocation(type, parentId, nameKh) {
   const newLocId = 'LOC_' + Date.now().toString().slice(-6);
   const newLocationObj = {
     id: newLocId,
@@ -4152,6 +4324,10 @@ function initEventListeners() {
   // Modal Form for Adding Location
   const locForm = document.getElementById('location-form');
   if (locForm) locForm.addEventListener('submit', handleSaveNewLocation);
+  const locNameInput = document.getElementById('modal-loc-name');
+  if (locNameInput) locNameInput.addEventListener('input', checkLocationDuplicateLive);
+  const locParentSelect = document.getElementById('modal-loc-parent');
+  if (locParentSelect) locParentSelect.addEventListener('change', checkLocationDuplicateLive);
 
   // Modal Form for Adding Expense Category
   const categoryForm = document.getElementById('category-form');
