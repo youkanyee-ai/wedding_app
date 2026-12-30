@@ -618,14 +618,34 @@ function getCommuneIdsForScope(districtId, provinceId) {
     );
   }
   if (provinceId) {
+    const provIds = getEquivalentLocationIds('Province', provinceId);
     const distIds = getDistrictIdsForProvince(provinceId);
     return new Set(
       state.locations
-        .filter(l => l.type === 'Commune' && distIds.has(String(l.parent_id)))
+        .filter(l => l.type === 'Commune' && (distIds.has(String(l.parent_id)) || provIds.has(String(l.parent_id))))
         .map(l => String(l.id))
     );
   }
   return new Set();
+}
+
+function getAllowedVillageParentIds(communeId, districtId, provinceId) {
+  const parentIds = new Set();
+  if (communeId) {
+    getEquivalentLocationIds('Commune', communeId).forEach(id => parentIds.add(id));
+    return parentIds;
+  }
+  if (districtId) {
+    getEquivalentLocationIds('District', districtId).forEach(id => parentIds.add(id));
+    getCommuneIdsForScope(districtId, provinceId).forEach(id => parentIds.add(id));
+    return parentIds;
+  }
+  if (provinceId) {
+    getEquivalentLocationIds('Province', provinceId).forEach(id => parentIds.add(id));
+    getDistrictIdsForProvince(provinceId).forEach(id => parentIds.add(id));
+    getCommuneIdsForScope('', provinceId).forEach(id => parentIds.add(id));
+  }
+  return parentIds;
 }
 
 function populateCommunes(districtId, selectedCommuneId = '') {
@@ -640,9 +660,10 @@ function populateCommunes(districtId, selectedCommuneId = '') {
     const distIds = getEquivalentLocationIds('District', districtId);
     rawCommunes = state.locations.filter(l => l.type === 'Commune' && distIds.has(String(l.parent_id)));
   } else if (provinceId) {
-    // District is optional: list all communes under the selected province
+    // District is optional: include communes under districts of the province OR attached directly to the province
+    const provIds = getEquivalentLocationIds('Province', provinceId);
     const distIds = getDistrictIdsForProvince(provinceId);
-    rawCommunes = state.locations.filter(l => l.type === 'Commune' && distIds.has(String(l.parent_id)));
+    rawCommunes = state.locations.filter(l => l.type === 'Commune' && (distIds.has(String(l.parent_id)) || provIds.has(String(l.parent_id))));
   }
   const communes = dedupeLocationsForDropdown(rawCommunes, 'Commune', selectedCommuneId);
 
@@ -672,19 +693,12 @@ function populateVillages(communeId, selectedVillageId = '') {
 
   select.innerHTML = '<option value="">-- ជ្រើសរើសភូមិ --</option>';
 
-  let rawVillages = [];
-  if (communeId) {
-    const comIds = getEquivalentLocationIds('Commune', communeId);
-    rawVillages = state.locations.filter(l => l.type === 'Village' && comIds.has(String(l.parent_id)));
-  } else {
-    // District & Commune are optional: list villages within selected District or Province
-    const districtId = document.getElementById('gift-district')?.value || '';
-    const provinceId = document.getElementById('gift-province')?.value || '';
-    const comIds = getCommuneIdsForScope(districtId, provinceId);
-    if (comIds.size > 0) {
-      rawVillages = state.locations.filter(l => l.type === 'Village' && comIds.has(String(l.parent_id)));
-    }
-  }
+  const districtId = document.getElementById('gift-district')?.value || '';
+  const provinceId = document.getElementById('gift-province')?.value || '';
+  const allowedParentIds = getAllowedVillageParentIds(communeId, districtId, provinceId);
+  const rawVillages = allowedParentIds.size > 0
+    ? state.locations.filter(l => l.type === 'Village' && allowedParentIds.has(String(l.parent_id)))
+    : [];
   const villages = dedupeLocationsForDropdown(rawVillages, 'Village', selectedVillageId);
 
   villages.forEach(v => {
@@ -850,8 +864,15 @@ function selectGiftLevelChip(type, name) {
   } else if (type === 'Commune') {
     const provId = document.getElementById('gift-province')?.value || '';
     const distId = document.getElementById('gift-district')?.value || '';
-    const distIds = distId ? new Set([distId]) : getDistrictIdsForProvince(provId);
-    const comObj = state.locations.find(l => l.type === 'Commune' && l.name_kh === cleanName && (distIds.size === 0 || distIds.has(l.parent_id)))
+    const comParents = new Set();
+    if (distId) {
+      getEquivalentLocationIds('District', distId).forEach(id => comParents.add(id));
+    } else if (provId) {
+      getEquivalentLocationIds('Province', provId).forEach(id => comParents.add(id));
+      getDistrictIdsForProvince(provId).forEach(id => comParents.add(id));
+    }
+    const comKey = normalizeLocationCompareKey('Commune', cleanName);
+    const comObj = state.locations.find(l => l.type === 'Commune' && normalizeLocationCompareKey('Commune', l.name_kh) === comKey && (comParents.size === 0 || comParents.has(String(l.parent_id))))
       || matchGiftLocationOption('Commune', cleanName, distId || null);
     if (comObj) {
       populateCommunes(distId, comObj.id);
@@ -866,11 +887,10 @@ function selectGiftLevelChip(type, name) {
     const provId = document.getElementById('gift-province')?.value || '';
     const distId = document.getElementById('gift-district')?.value || '';
     const comId = document.getElementById('gift-commune')?.value || '';
-    const comIds = getCommuneIdsForScope(distId, provId);
-    const vilObj = comId
-      ? matchGiftLocationOption('Village', cleanName, comId)
-      : (state.locations.find(l => l.type === 'Village' && l.name_kh === cleanName && (comIds.size === 0 || comIds.has(l.parent_id)))
-        || matchGiftLocationOption('Village', cleanName, null));
+    const allowedParents = getAllowedVillageParentIds(comId, distId, provId);
+    const vilKey = normalizeLocationCompareKey('Village', cleanName);
+    const vilObj = state.locations.find(l => l.type === 'Village' && normalizeLocationCompareKey('Village', l.name_kh) === vilKey && (allowedParents.size === 0 || allowedParents.has(String(l.parent_id))))
+      || matchGiftLocationOption('Village', cleanName, null);
     if (vilObj) {
       populateVillages(comId, vilObj.id);
     } else {
@@ -1004,10 +1024,16 @@ function renderGiftQuickLocations() {
   });
 
   // 3. Commune chips (right under ឃុំ dropdown — scoped to selected District, or Province if District skipped)
-  const comScopeDistIds = distId ? new Set([distId]) : getDistrictIdsForProvince(provId);
-  const comItems = comScopeDistIds.size > 0 || (provId && provName)
+  const comScopeParentIds = new Set();
+  if (distId) {
+    getEquivalentLocationIds('District', distId).forEach(id => comScopeParentIds.add(id));
+  } else if (provId) {
+    getEquivalentLocationIds('Province', provId).forEach(id => comScopeParentIds.add(id));
+    getDistrictIdsForProvince(provId).forEach(id => comScopeParentIds.add(id));
+  }
+  const comItems = comScopeParentIds.size > 0 || (provId && provName)
     ? [
-        ...state.locations.filter(l => l.type === 'Commune' && comScopeDistIds.has(l.parent_id)).map(l => l.name_kh),
+        ...state.locations.filter(l => l.type === 'Commune' && comScopeParentIds.has(String(l.parent_id))).map(l => l.name_kh),
         ...(state.gifts || []).filter(g => g && g.commune && (distId ? sameText(g.district, distName) : sameProv(g.province, provName))).map(g => g.commune)
       ]
     : [];
@@ -1019,11 +1045,11 @@ function renderGiftQuickLocations() {
     items: comItems
   });
 
-  // 4. Village chips (right under ភូមិ dropdown — scoped to selected Commune, or District/Province if skipped)
-  const vilScopeComIds = comId ? new Set([comId]) : getCommuneIdsForScope(distId, provId);
-  const vilItems = vilScopeComIds.size > 0 || (provId && provName)
+  // 4. Village chips (right under ភូមិ dropdown — scoped to selected Commune, District, or Province)
+  const vilAllowedParentIds = getAllowedVillageParentIds(comId, distId, provId);
+  const vilItems = vilAllowedParentIds.size > 0 || (provId && provName)
     ? [
-        ...state.locations.filter(l => l.type === 'Village' && vilScopeComIds.has(l.parent_id)).map(l => l.name_kh),
+        ...state.locations.filter(l => l.type === 'Village' && vilAllowedParentIds.has(String(l.parent_id))).map(l => l.name_kh),
         ...(state.gifts || []).filter(g => g && g.village && (
           comId ? sameText(g.commune, comName) : (distId ? sameText(g.district, distName) : sameProv(g.province, provName))
         )).map(g => g.village)
@@ -1063,35 +1089,83 @@ function openAddLocationModal(type) {
   };
   if (title) title.textContent = `[+] បន្ថែម ${typeNames[type] || type} ថ្មី`;
 
-  // Handle Parent Selection
+  // Handle Parent Selection (smartly scoped to current form selection so it never jumps to wrong province)
   if (type === 'Province') {
     parentContainer.classList.add('hidden');
   } else {
     parentContainer.classList.remove('hidden');
     parentSelect.innerHTML = '';
 
-    let parentType = '';
-    let currentSelectedParentId = '';
+    const selProvId = document.getElementById('gift-province')?.value || '';
+    const selDistId = document.getElementById('gift-district')?.value || '';
+    const selComId = document.getElementById('gift-commune')?.value || '';
+
+    const findById = id => state.locations.find(l => String(l.id) === String(id));
+    const formatParentLabel = loc => {
+      const chain = [];
+      let curr = loc;
+      let guard = 0;
+      while (curr && guard < 4) {
+        chain.push(curr.name_kh);
+        curr = curr.parent_id ? findById(curr.parent_id) : null;
+        guard++;
+      }
+      return chain.join(' • ');
+    };
+
+    const appendOpt = (loc, suffix = '', isSelected = false) => {
+      const opt = document.createElement('option');
+      opt.value = loc.id;
+      opt.textContent = suffix ? `${formatParentLabel(loc)} ${suffix}` : `${formatParentLabel(loc)} (${loc.type})`;
+      if (isSelected) opt.selected = true;
+      parentSelect.appendChild(opt);
+    };
+
+    const addedIds = new Set();
+    const pushUnique = (loc, suffix = '', isSelected = false) => {
+      if (!loc || addedIds.has(String(loc.id))) return;
+      addedIds.add(String(loc.id));
+      appendOpt(loc, suffix, isSelected);
+    };
 
     if (type === 'District') {
-      parentType = 'Province';
-      currentSelectedParentId = document.getElementById('gift-province').value;
+      const provs = dedupeLocationsForDropdown(state.locations.filter(l => l.type === 'Province'), 'Province', selProvId);
+      provs.forEach(p => pushUnique(p, '(ខេត្ត/ក្រុង)', String(p.id) === String(selProvId)));
     } else if (type === 'Commune') {
-      parentType = 'District';
-      currentSelectedParentId = document.getElementById('gift-district').value;
+      if (selDistId) {
+        const curDist = findById(selDistId);
+        if (curDist) pushUnique(curDist, '(ស្រុកបច្ចុប្បន្ន)', true);
+      } else if (selProvId) {
+        const curProv = findById(selProvId);
+        if (curProv) pushUnique(curProv, '(ភ្ជាប់ផ្ទាល់ក្រោមខេត្ត)', true);
+      }
+      if (selProvId) {
+        const provIds = getEquivalentLocationIds('Province', selProvId);
+        state.locations
+          .filter(l => l.type === 'District' && provIds.has(String(l.parent_id)))
+          .forEach(d => pushUnique(d, '(District)', String(d.id) === String(selDistId)));
+      }
+      state.locations.filter(l => l.type === 'District').forEach(d => pushUnique(d, '(District)', false));
     } else if (type === 'Village') {
-      parentType = 'Commune';
-      currentSelectedParentId = document.getElementById('gift-commune').value;
-    }
+      if (selComId) {
+        const curCom = findById(selComId);
+        if (curCom) pushUnique(curCom, '(ឃុំបច្ចុប្បន្ន)', true);
+      } else if (selDistId) {
+        const curDist = findById(selDistId);
+        if (curDist) pushUnique(curDist, '(ភ្ជាប់ផ្ទាល់ក្រោមស្រុក)', true);
+      } else if (selProvId) {
+        const curProv = findById(selProvId);
+        if (curProv) pushUnique(curProv, '(ភ្ជាប់ផ្ទាល់ក្រោមខេត្ត)', true);
+      }
 
-    const availableParents = state.locations.filter(l => l.type === parentType);
-    availableParents.forEach(p => {
-      const opt = document.createElement('option');
-      opt.value = p.id;
-      opt.textContent = `${p.name_kh} (${p.type})`;
-      if (p.id === currentSelectedParentId) opt.selected = true;
-      parentSelect.appendChild(opt);
-    });
+      const scopeComIds = getCommuneIdsForScope(selDistId, selProvId);
+      if (scopeComIds.size > 0) {
+        state.locations
+          .filter(l => l.type === 'Commune' && scopeComIds.has(String(l.id)))
+          .forEach(c => pushUnique(c, '(Commune)', String(c.id) === String(selComId)));
+      }
+      state.locations.filter(l => l.type === 'Commune').forEach(c => pushUnique(c, '(Commune)', false));
+    }
   }
 
   modal.classList.remove('hidden');
@@ -1115,7 +1189,8 @@ function findDuplicateLocationMatches(type, parentId, nameKh) {
   const targetKey = normalizeLocationCompareKey(type, nameKh);
   if (!targetKey) return { sameParent: [], otherParent: [] };
 
-  const parentType = type === 'District' ? 'Province' : (type === 'Commune' ? 'District' : (type === 'Village' ? 'Commune' : ''));
+  const selectedParentObj = parentId ? state.locations.find(l => String(l.id) === String(parentId)) : null;
+  const parentType = selectedParentObj ? selectedParentObj.type : '';
   const equivParents = parentId ? getEquivalentLocationIds(parentType, parentId) : new Set();
 
   const sameParent = [];
@@ -1136,8 +1211,15 @@ function findDuplicateLocationMatches(type, parentId, nameKh) {
 
 function getLocationParentName(loc) {
   if (!loc || !loc.parent_id) return '';
-  const parent = state.locations.find(l => String(l.id) === String(loc.parent_id));
-  return parent ? parent.name_kh : '';
+  const chain = [];
+  let curr = state.locations.find(l => String(l.id) === String(loc.parent_id));
+  let guard = 0;
+  while (curr && guard < 4) {
+    chain.push(curr.name_kh);
+    curr = curr.parent_id ? state.locations.find(l => String(l.id) === String(curr.parent_id)) : null;
+    guard++;
+  }
+  return chain.join(' • ');
 }
 
 function checkLocationDuplicateLive() {
@@ -1253,25 +1335,56 @@ async function executeSaveNewLocation(type, parentId, nameKh) {
     populateProvinces(parentId);
     populateDistricts(parentId, newLocationObj.id);
   } else if (type === 'Commune') {
-    const dist = findLoc(parentId);
-    if (dist && dist.parent_id) {
-      saveGiftLevelChip('Commune', nameKh, dist.name_kh);
-      populateProvinces(dist.parent_id);
-      populateDistricts(dist.parent_id, dist.id);
-    }
-    populateCommunes(parentId, newLocationObj.id);
-  } else if (type === 'Village') {
-    const com = findLoc(parentId);
-    if (com) {
-      saveGiftLevelChip('Village', nameKh, com.name_kh);
-      const dist = findLoc(com.parent_id);
-      if (dist && dist.parent_id) {
-        populateProvinces(dist.parent_id);
-        populateDistricts(dist.parent_id, dist.id);
+    const parentObj = findLoc(parentId);
+    if (parentObj) {
+      saveGiftLevelChip('Commune', nameKh, parentObj.name_kh);
+      if (parentObj.type === 'District' && parentObj.parent_id) {
+        populateProvinces(parentObj.parent_id);
+        populateDistricts(parentObj.parent_id, parentObj.id);
+        populateCommunes(parentObj.id, newLocationObj.id);
+      } else if (parentObj.type === 'Province') {
+        populateProvinces(parentObj.id);
+        populateDistricts(parentObj.id);
+        populateCommunes('', newLocationObj.id);
+      } else {
+        populateCommunes(parentId, newLocationObj.id);
       }
-      populateCommunes(com.parent_id, com.id);
+    } else {
+      populateCommunes(parentId, newLocationObj.id);
     }
-    populateVillages(parentId, newLocationObj.id);
+  } else if (type === 'Village') {
+    const parentObj = findLoc(parentId);
+    if (parentObj) {
+      saveGiftLevelChip('Village', nameKh, parentObj.name_kh);
+      if (parentObj.type === 'Commune') {
+        const dist = findLoc(parentObj.parent_id);
+        if (dist && dist.type === 'District' && dist.parent_id) {
+          populateProvinces(dist.parent_id);
+          populateDistricts(dist.parent_id, dist.id);
+          populateCommunes(dist.id, parentObj.id);
+        } else if (dist && dist.type === 'Province') {
+          populateProvinces(dist.id);
+          populateDistricts(dist.id);
+          populateCommunes('', parentObj.id);
+        }
+        populateVillages(parentObj.id, newLocationObj.id);
+      } else if (parentObj.type === 'District') {
+        if (parentObj.parent_id) {
+          populateProvinces(parentObj.parent_id);
+          populateDistricts(parentObj.parent_id, parentObj.id);
+        }
+        populateCommunes(parentObj.id);
+        populateVillages('', newLocationObj.id);
+      } else if (parentObj.type === 'Province') {
+        populateProvinces(parentObj.id);
+        populateDistricts(parentObj.id);
+        populateVillages('', newLocationObj.id);
+      } else {
+        populateVillages(parentId, newLocationObj.id);
+      }
+    } else {
+      populateVillages(parentId, newLocationObj.id);
+    }
   }
 }
 
@@ -1526,30 +1639,48 @@ function editGift(id) {
   document.getElementById('gift-status').value = gift.status || 'ជំពាក់ដៃយើង';
   document.getElementById('gift-note').value = gift.note || '';
 
-  // Match locations (District & Commune are optional)
+  // Match locations (District & Commune are optional; supports items attached directly to Province/District)
   const provObj = matchGiftLocationOption('Province', gift.province);
   if (provObj) {
     populateProvinces(provObj.id);
     populateDistricts(provObj.id);
-    const distObj = gift.district ? matchGiftLocationOption('District', gift.district, provObj.id) : null;
+    const provIds = getEquivalentLocationIds('Province', provObj.id);
+    const distObj = gift.district
+      ? state.locations.find(l => l.type === 'District' && provIds.has(String(l.parent_id)) && normalizeLocationCompareKey('District', l.name_kh) === normalizeLocationCompareKey('District', gift.district))
+      : null;
     if (distObj) {
       populateDistricts(provObj.id, distObj.id);
       populateCommunes(distObj.id);
+    } else if (gift.district) {
+      ensureGiftSelectOption('gift-district', gift.district);
     }
-    const comScopeDistIds = distObj ? new Set([distObj.id]) : getDistrictIdsForProvince(provObj.id);
+
+    const comScopeParents = new Set();
+    if (distObj) {
+      getEquivalentLocationIds('District', distObj.id).forEach(id => comScopeParents.add(id));
+    } else {
+      provIds.forEach(id => comScopeParents.add(id));
+      getDistrictIdsForProvince(provObj.id).forEach(id => comScopeParents.add(id));
+    }
     const comObj = gift.commune
-      ? state.locations.find(l => l.type === 'Commune' && comScopeDistIds.has(l.parent_id) && l.name_kh === gift.commune)
+      ? state.locations.find(l => l.type === 'Commune' && comScopeParents.has(String(l.parent_id)) && normalizeLocationCompareKey('Commune', l.name_kh) === normalizeLocationCompareKey('Commune', gift.commune))
       : null;
     if (comObj) {
       populateCommunes(distObj ? distObj.id : '', comObj.id);
+    } else if (gift.commune) {
+      ensureGiftSelectOption('gift-commune', gift.commune);
     }
-    const vilScopeComIds = comObj ? new Set([comObj.id]) : getCommuneIdsForScope(distObj ? distObj.id : '', provObj.id);
+
+    const vilAllowedParents = getAllowedVillageParentIds(comObj ? comObj.id : '', distObj ? distObj.id : '', provObj.id);
     const vilObj = gift.village
-      ? state.locations.find(l => l.type === 'Village' && vilScopeComIds.has(l.parent_id) && l.name_kh === gift.village)
+      ? state.locations.find(l => l.type === 'Village' && vilAllowedParents.has(String(l.parent_id)) && normalizeLocationCompareKey('Village', l.name_kh) === normalizeLocationCompareKey('Village', gift.village))
       : null;
     if (vilObj) {
       populateVillages(comObj ? comObj.id : '', vilObj.id);
+    } else if (gift.village) {
+      ensureGiftSelectOption('gift-village', gift.village);
     }
+    renderGiftQuickLocations();
   }
 
   const submitBtn = document.getElementById('gift-form-submit-btn');
