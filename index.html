@@ -212,8 +212,8 @@
           </div>
         </div>
 
-        <!-- Metric Summary Cards (2-cols on mobile, 5-cols on desktop) -->
-        <div class="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-4">
+        <!-- Metric Summary Cards (2-cols on mobile, 3-cols on tablet, 6-cols on desktop) -->
+        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3.5">
           
           <!-- 1. Total Gifts Card -->
           <div class="bg-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl shadow-sm border border-pink-100 card-hover flex flex-col justify-between">
@@ -292,7 +292,7 @@
           </div>
 
           <!-- 5. Net Balance Card (តុល្យភាពសុទ្ធ: ចំណូលដកចំណាយ) -->
-          <div class="col-span-2 lg:col-span-1 bg-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl shadow-sm border border-pink-100 card-hover flex flex-col justify-between">
+          <div class="bg-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl shadow-sm border border-pink-100 card-hover flex flex-col justify-between">
             <div class="flex items-center justify-between gap-1 mb-2">
               <span class="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-gray-500 truncate">តុល្យភាពសុទ្ធ (Net)</span>
               <div class="w-7 h-7 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
@@ -305,6 +305,25 @@
               <div class="mt-1.5">
                 <span class="text-[10px] sm:text-xs px-2 py-0.5 bg-indigo-100 text-indigo-700 rounded-full font-medium inline-block truncate max-w-full">
                   ចំណូលដកចំណាយ
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 6. Returned Gifts Card (បានសងដៃគេវិញ) -->
+          <div onclick="openSettledReturnsFromDashboard()" class="bg-gradient-to-br from-teal-50/70 to-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl shadow-sm border border-teal-200 card-hover flex flex-col justify-between cursor-pointer" title="ចុចដើម្បីមើលបញ្ជីភ្ញៀវដែលបានសងដៃរួច">
+            <div class="flex items-center justify-between gap-1 mb-2">
+              <span class="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-teal-800 truncate">បានសងដៃគេ</span>
+              <div class="w-7 h-7 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-teal-100 text-teal-700 flex items-center justify-center shrink-0">
+                <i class="fa-solid fa-handshake text-xs sm:text-lg"></i>
+              </div>
+            </div>
+            <div>
+              <div class="text-lg sm:text-2xl font-extrabold text-teal-700" id="dash-returned-usd">$0</div>
+              <div class="text-xs sm:text-sm font-semibold text-teal-600" id="dash-returned-khr">0 ៛</div>
+              <div class="mt-1.5 flex items-center gap-1 flex-wrap">
+                <span class="text-[10px] sm:text-xs px-2 py-0.5 bg-teal-100 text-teal-800 rounded-full font-medium inline-block truncate max-w-full">
+                  សងរួច: <strong id="dash-returned-count">0</strong> នាក់
                 </span>
               </div>
             </div>
@@ -788,7 +807,7 @@
               <span>✅ សងដៃរួច</span>
             </div>
             <div class="text-xl sm:text-2xl font-extrabold text-emerald-600 mt-1 gift-settled-strike" id="gift-sum-settled">0</div>
-            <div class="text-[10px] text-emerald-600 mt-0.5">ដាក់បន្ទាត់ឆូតក្រហម</div>
+            <div class="text-[10px] text-emerald-700 font-semibold mt-0.5 truncate" id="gift-sum-settled-total">ដាក់បន្ទាត់ឆូតក្រហម</div>
           </div>
         </div>
 
@@ -1882,7 +1901,7 @@
   </div>
 
   <!-- Core JavaScript -->
-  <script src="js/app.js?v=20270101a"></script>
+  <script src="js/app.js?v=20270101b"></script>
 </body>
 </html>
 

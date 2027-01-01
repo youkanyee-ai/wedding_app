@@ -1960,6 +1960,15 @@ function renderDashboard() {
     netKhrEl.className = netKHR >= 0 ? 'text-xs sm:text-sm font-semibold text-emerald-600' : 'text-xs sm:text-sm font-semibold text-rose-600';
   }
 
+  // Returned Gifts Total (បានសងដៃគេវិញ — uses returnAmount when recorded, else original amount)
+  const returnedTotals = getSettledReturnTotals();
+  const retUsdEl = document.getElementById('dash-returned-usd');
+  const retKhrEl = document.getElementById('dash-returned-khr');
+  const retCountEl = document.getElementById('dash-returned-count');
+  if (retUsdEl) retUsdEl.textContent = '$' + returnedTotals.usd.toLocaleString();
+  if (retKhrEl) retKhrEl.textContent = returnedTotals.khr.toLocaleString() + ' ៛';
+  if (retCountEl) retCountEl.textContent = returnedTotals.count;
+
   // Recent Gifts Preview (Desktop Table)
   const recentGiftsList = document.getElementById('dash-recent-gifts');
   if (recentGiftsList) {
@@ -2277,6 +2286,39 @@ function renderDashboardUpcomingReturns() {
       </div>
     `;
   }).join('');
+}
+
+function getSettledReturnTotals() {
+  let count = 0;
+  let usd = 0;
+  let khr = 0;
+  let topupUSD = 0;
+  let topupKHR = 0;
+
+  state.gifts.forEach(g => {
+    if (g.status !== 'សងដៃរួច') return;
+    count++;
+    const origCurr = String(g.currency || '').toUpperCase() === 'USD' || g.currency === '$' ? 'USD' : 'KHR';
+    const origAmt = Number(g.amount) || 0;
+    const info = parseGiftReturnInfo(g);
+    const paidAmt = (info && info.returnAmount && Number(info.returnAmount) > 0) ? Number(info.returnAmount) : origAmt;
+    const paidCurr = (info && info.returnAmount && Number(info.returnAmount) > 0) ? info.returnCurrency : origCurr;
+
+    if (paidCurr === 'USD') usd += paidAmt;
+    else khr += paidAmt;
+
+    if (origCurr === paidCurr && paidAmt > origAmt) {
+      if (paidCurr === 'USD') topupUSD += (paidAmt - origAmt);
+      else topupKHR += (paidAmt - origAmt);
+    }
+  });
+
+  return { count, usd, khr, topupUSD, topupKHR };
+}
+
+function openSettledReturnsFromDashboard() {
+  switchView('gifts-table-view');
+  filterGiftsByCard('សងដៃរួច');
 }
 
 function openUpcomingReturnsFromDashboard() {
@@ -2972,6 +3014,8 @@ function renderGiftsTable() {
   const sumMultiPeopleEl = document.getElementById('gift-sum-multi-people');
   const sumMultiRecEl = document.getElementById('gift-sum-multi-records');
   const sumSettledEl = document.getElementById('gift-sum-settled');
+  const sumSettledTotalEl = document.getElementById('gift-sum-settled-total');
+  const returnedTotals = getSettledReturnTotals();
   if (sumTotalEl) sumTotalEl.textContent = state.gifts.length;
   if (sumOwedEl) sumOwedEl.textContent = owedRecords;
   if (sumUpcomingEl) sumUpcomingEl.textContent = upcomingStats.items.length;
@@ -2982,6 +3026,10 @@ function renderGiftsTable() {
   if (sumMultiPeopleEl) sumMultiPeopleEl.textContent = multiPeople;
   if (sumMultiRecEl) sumMultiRecEl.textContent = multiPeople > 0 ? `នាក់ (${multiRecords} កំណត់ត្រា)` : 'នាក់ (×2, ×3 ឡើង)';
   if (sumSettledEl) sumSettledEl.textContent = settledRecords;
+  if (sumSettledTotalEl) {
+    const retTxt = formatBudgetSummary(returnedTotals.usd, returnedTotals.khr);
+    sumSettledTotalEl.textContent = retTxt ? `សរុប ${retTxt}` : 'ដាក់បន្ទាត់ឆូតក្រហម';
+  }
   updateGiftCardHighlights(statusFilter);
 
   const filtered = state.gifts.filter(g => {
