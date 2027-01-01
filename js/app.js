@@ -2022,6 +2022,445 @@ function renderDashboard() {
       }).join('');
     }
   }
+
+  renderDashboardUpcomingReturns();
+}
+
+// ==========================================
+// RETURN GIFT / UPCOMING EVENTS (ណាត់ទៅសងដៃ)
+// ==========================================
+
+const RETURN_EVENT_TYPES = [
+  { key: 'ការ', label: '💍 ការ', icon: '💍' },
+  { key: 'ឡើងផ្ទះ', label: '🏠 ឡើងផ្ទះ', icon: '🏠' },
+  { key: 'បង្កក់កូន', label: '👶 បង្កក់កូន', icon: '👶' },
+  { key: 'ភ្ជាប់ពាក្យ', label: '💐 ភ្ជាប់ពាក្យ', icon: '💐' },
+  { key: 'ខួបកំណើត', label: '🎂 ខួបកំណើត', icon: '🎂' },
+  { key: 'បុណ្យ', label: '🙏 បុណ្យ', icon: '🙏' },
+  { key: 'ផ្សេងៗ', label: '📌 ផ្សេងៗ', icon: '📌' }
+];
+
+const KHMER_MONTH_MAP = {
+  'មករា': 1, 'កុម្ភៈ': 2, 'កុម្ភះ': 2, 'មីនា': 3, 'មេសា': 4,
+  'ឧសភា': 5, 'មិថុនា': 6, 'កក្កដា': 7, 'សីហា': 8,
+  'កញ្ញា': 9, 'តុលា': 10, 'វិច្ឆិកា': 11, 'ធ្នូ': 12
+};
+
+function getReturnEventMeta(eventType) {
+  const clean = String(eventType || '').replace('បង្កាកកូន', 'បង្កក់កូន').trim();
+  return RETURN_EVENT_TYPES.find(t => t.key === clean) || { key: clean || 'ផ្សេងៗ', label: `📌 ${clean || 'ផ្សេងៗ'}`, icon: '📌' };
+}
+
+function parseGiftReturnInfo(gift) {
+  const rawNote = String(gift?.note || '').trim();
+  if (!rawNote) return null;
+
+  // 1. Structured tag: [សងដៃ: ការ | 2027-01-03 | 80000 ៛] extra note...
+  const tagMatch = rawNote.match(/^\[សងដៃ:\s*([^\]]+)\]\s*([\s\S]*)$/);
+  if (tagMatch) {
+    const parts = tagMatch[1].split('|').map(p => p.trim());
+    const eventType = (parts[0] || 'ការ').replace('បង្កាកកូន', 'បង្កក់កូន');
+    const eventDate = (parts[1] && /^\d{4}-\d{2}-\d{2}$/.test(parts[1])) ? parts[1] : '';
+    let returnAmount = null;
+    let returnCurrency = gift?.currency || 'KHR';
+
+    if (parts[2]) {
+      if (parts[2].includes('$') || /USD/i.test(parts[2])) returnCurrency = 'USD';
+      else if (parts[2].includes('៛') || /KHR/i.test(parts[2])) returnCurrency = 'KHR';
+      const numVal = parseFloat(parts[2].replace(/[^\d.]/g, ''));
+      if (!isNaN(numVal) && numVal > 0) returnAmount = numVal;
+    }
+
+    return {
+      isStructured: true,
+      eventType,
+      eventDate,
+      returnAmount,
+      returnCurrency,
+      plainNote: (tagMatch[2] || '').trim()
+    };
+  }
+
+  // 2. Smart auto-detect from plain-text notes (e.g. "ការ ថ្ងៃទី 03 មករា ឆ្នាំ 2027")
+  const normalized = rawNote.replace(/[\u17e0-\u17e9]/g, ch => String(ch.charCodeAt(0) - 0x17e0));
+  let detectedType = '';
+  const typeCandidates = ['បង្កក់កូន', 'បង្កាកកូន', 'ភ្ជាប់ពាក្យ', 'ខួបកំណើត', 'ឡើងផ្ទះ', 'បុណ្យ', 'ការ'];
+  for (const t of typeCandidates) {
+    if (normalized.includes(t)) {
+      detectedType = t === 'បង្កាកកូន' ? 'បង្កក់កូន' : t;
+      break;
+    }
+  }
+
+  let detectedDate = '';
+  const khDateMatch = normalized.match(/(\d{1,2})\s*(មករា|កុម្ភៈ|កុម្ភះ|មីនា|មេសា|ឧសភា|មិថុនា|កក្កដា|សីហា|កញ្ញា|តុលា|វិច្ឆិកា|ធ្នូ)\s*(?:ឆ្នាំ\s*)?(\d{4})/);
+  if (khDateMatch) {
+    const d = String(parseInt(khDateMatch[1], 10)).padStart(2, '0');
+    const m = String(KHMER_MONTH_MAP[khDateMatch[2]]).padStart(2, '0');
+    detectedDate = `${khDateMatch[3]}-${m}-${d}`;
+  } else {
+    const isoMatch = normalized.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+    const dmyMatch = normalized.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+    if (isoMatch) {
+      detectedDate = `${isoMatch[1]}-${String(isoMatch[2]).padStart(2, '0')}-${String(isoMatch[3]).padStart(2, '0')}`;
+    } else if (dmyMatch) {
+      detectedDate = `${dmyMatch[3]}-${String(dmyMatch[2]).padStart(2, '0')}-${String(dmyMatch[1]).padStart(2, '0')}`;
+    }
+  }
+
+  if (detectedType && detectedDate) {
+    return {
+      isStructured: false,
+      eventType: detectedType,
+      eventDate: detectedDate,
+      returnAmount: null,
+      returnCurrency: gift?.currency || 'KHR',
+      plainNote: rawNote
+    };
+  }
+
+  return null;
+}
+
+function buildGiftNoteWithReturnInfo(info, extraNote = '') {
+  const cleanExtra = String(extraNote || '').trim();
+  if (!info) return cleanExtra;
+  const parts = [info.eventType || 'ការ'];
+  if (info.eventDate) parts.push(info.eventDate);
+  if (info.returnAmount && Number(info.returnAmount) > 0) {
+    const amtNum = Number(info.returnAmount);
+    parts.push(info.returnCurrency === 'USD' ? `$${amtNum.toLocaleString()}` : `${amtNum.toLocaleString()} ៛`);
+  }
+  const tag = `[សងដៃ: ${parts.join(' | ')}]`;
+  return cleanExtra ? `${tag} ${cleanExtra}` : tag;
+}
+
+function getReturnDaysDiff(dateStr) {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const target = new Date(y, m - 1, d);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((target - today) / (1000 * 60 * 60 * 24));
+}
+
+function formatReturnDateDisplay(dateStr) {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return '';
+  const [y, m, d] = dateStr.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+function formatReturnMoney(amount, currency) {
+  const num = Number(amount) || 0;
+  return currency === 'USD' ? `$${num.toLocaleString()}` : `${num.toLocaleString()} ៛`;
+}
+
+function renderGiftReturnBadgesHtml(gift, compact = false) {
+  const info = parseGiftReturnInfo(gift);
+  if (!info) return '';
+  const meta = getReturnEventMeta(info.eventType);
+  const isSettled = gift.status === 'សងដៃរួច';
+  const diff = info.eventDate ? getReturnDaysDiff(info.eventDate) : null;
+
+  let countdownHtml = '';
+  if (!isSettled && diff !== null) {
+    if (diff < 0) {
+      countdownHtml = `<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-100 text-rose-800 border border-rose-300 whitespace-nowrap">⚠️ ហួស ${Math.abs(diff)} ថ្ងៃ</span>`;
+    } else if (diff === 0) {
+      countdownHtml = `<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-500 text-white animate-pulse whitespace-nowrap">🔥 ថ្ងៃនេះ!</span>`;
+    } else if (diff <= 7) {
+      countdownHtml = `<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-orange-100 text-orange-800 border border-orange-300 whitespace-nowrap">⏰ នៅសល់ ${diff} ថ្ងៃ</span>`;
+    } else {
+      countdownHtml = `<span class="px-1.5 py-0.5 text-[10px] font-semibold rounded-full bg-sky-50 text-sky-700 border border-sky-200 whitespace-nowrap">📅 នៅសល់ ${diff} ថ្ងៃ</span>`;
+    }
+  }
+
+  let amountHtml = '';
+  if (info.returnAmount && Number(info.returnAmount) > 0) {
+    const origCurr = String(gift.currency || '').toUpperCase() === 'USD' ? 'USD' : 'KHR';
+    let diffTag = '';
+    if (origCurr === info.returnCurrency) {
+      const delta = Number(info.returnAmount) - (Number(gift.amount) || 0);
+      if (delta > 0) diffTag = ` (+${formatReturnMoney(delta, origCurr)})`;
+      else if (delta < 0) diffTag = ` (${formatReturnMoney(delta, origCurr)})`;
+    }
+    amountHtml = `<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full ${isSettled ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'} whitespace-nowrap">${isSettled ? 'បានសង' : 'សង'} ${formatReturnMoney(info.returnAmount, info.returnCurrency)}${diffTag}</span>`;
+  }
+
+  return `
+    <div class="flex flex-wrap items-center gap-1 ${compact ? '' : 'mt-0.5'}">
+      <span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">
+        ${meta.icon} ${escapeHtml(meta.key)}${info.eventDate ? ' • ' + formatReturnDateDisplay(info.eventDate) : ''}
+      </span>
+      ${countdownHtml}
+      ${amountHtml}
+    </div>
+  `;
+}
+
+function getUpcomingReturnStats() {
+  const items = [];
+  let budgetUSD = 0;
+  let budgetKHR = 0;
+
+  state.gifts.forEach(g => {
+    if (g.status === 'សងដៃរួច') return;
+    const info = parseGiftReturnInfo(g);
+    if (!info) return;
+    const diff = info.eventDate ? getReturnDaysDiff(info.eventDate) : null;
+    const planAmt = info.returnAmount && info.returnAmount > 0 ? Number(info.returnAmount) : (Number(g.amount) || 0);
+    const planCurr = info.returnAmount && info.returnAmount > 0 ? info.returnCurrency : (String(g.currency || '').toUpperCase() === 'USD' ? 'USD' : 'KHR');
+    if (planCurr === 'USD') budgetUSD += planAmt;
+    else budgetKHR += planAmt;
+    items.push({ gift: g, info, diff, planAmt, planCurr });
+  });
+
+  items.sort((a, b) => {
+    const da = a.info.eventDate || '9999-12-31';
+    const db = b.info.eventDate || '9999-12-31';
+    return da.localeCompare(db);
+  });
+
+  return { items, budgetUSD, budgetKHR };
+}
+
+function formatBudgetSummary(usd, khr) {
+  const parts = [];
+  if (usd > 0) parts.push('$' + usd.toLocaleString());
+  if (khr > 0) parts.push(khr.toLocaleString() + ' ៛');
+  return parts.join(' + ');
+}
+
+function renderDashboardUpcomingReturns() {
+  const section = document.getElementById('dash-upcoming-returns-section');
+  const listEl = document.getElementById('dash-upcoming-returns-list');
+  const budgetEl = document.getElementById('dash-upcoming-budget-text');
+  if (!section || !listEl) return;
+
+  const { items, budgetUSD, budgetKHR } = getUpcomingReturnStats();
+  if (items.length === 0) {
+    section.classList.add('hidden');
+    return;
+  }
+
+  section.classList.remove('hidden');
+  const budgetText = formatBudgetSummary(budgetUSD, budgetKHR);
+  if (budgetEl) {
+    budgetEl.textContent = `មាន ${items.length} កម្មវិធី${budgetText ? ` • ត្រៀមថវិកាសងសរុប ≈ ${budgetText}` : ''}`;
+  }
+
+  listEl.innerHTML = items.slice(0, 5).map(({ gift, info, diff, planAmt, planCurr }) => {
+    const meta = getReturnEventMeta(info.eventType);
+    let badgeClass = 'bg-sky-50 text-sky-700 border-sky-200';
+    let badgeText = diff !== null ? `នៅសល់ ${diff} ថ្ងៃ` : 'មិនទាន់កំណត់ថ្ងៃ';
+    if (diff !== null) {
+      if (diff < 0) { badgeClass = 'bg-rose-100 text-rose-800 border-rose-300'; badgeText = `⚠️ ហួស ${Math.abs(diff)} ថ្ងៃ`; }
+      else if (diff === 0) { badgeClass = 'bg-rose-500 text-white border-rose-500 animate-pulse'; badgeText = '🔥 ថ្ងៃនេះ!'; }
+      else if (diff <= 7) { badgeClass = 'bg-orange-100 text-orange-800 border-orange-300'; badgeText = `⏰ នៅសល់ ${diff} ថ្ងៃ`; }
+    }
+    return `
+      <div class="p-3 rounded-2xl bg-white border border-amber-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-amber-50/40 transition">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="font-bold text-gray-900 text-xs sm:text-sm">${escapeHtml(gift.guest_name)}</span>
+            <span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800 border border-amber-200">${meta.icon} ${escapeHtml(meta.key)}</span>
+            <span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full border ${badgeClass}">${badgeText}</span>
+          </div>
+          <div class="text-[11px] text-gray-500 mt-0.5">
+            ${info.eventDate ? `ថ្ងៃកម្មវិធី: ${formatReturnDateDisplay(info.eventDate)} • ` : ''}គេចងដើម: ${formatReturnMoney(gift.amount, gift.currency === 'USD' ? 'USD' : 'KHR')}
+            ${info.returnAmount ? ` → <strong class="text-emerald-700">សង ${formatReturnMoney(planAmt, planCurr)}</strong>` : ''}
+          </div>
+        </div>
+        <button type="button" onclick="openReturnGiftModal('${gift.id}')" class="px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold transition whitespace-nowrap self-start sm:self-auto cursor-pointer">
+          <i class="fa-solid fa-calendar-check mr-1"></i> សងដៃ
+        </button>
+      </div>
+    `;
+  }).join('');
+}
+
+function openUpcomingReturnsFromDashboard() {
+  switchView('gifts-table-view');
+  filterGiftsByCard('__upcoming__');
+}
+
+function renderReturnEventTypePills(selectedType) {
+  const container = document.getElementById('rg-event-type-pills');
+  const hiddenInput = document.getElementById('rg-event-type');
+  if (!container) return;
+  const active = selectedType || 'ការ';
+  if (hiddenInput) hiddenInput.value = active;
+
+  container.innerHTML = RETURN_EVENT_TYPES.map(t => {
+    const isSelected = t.key === active;
+    return `
+      <button type="button" onclick="selectReturnEventType('${t.key}')"
+        class="px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+          isSelected
+            ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
+            : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-amber-50 hover:border-amber-300'
+        }">
+        ${t.label}
+      </button>
+    `;
+  }).join('');
+}
+
+function selectReturnEventType(typeKey) {
+  renderReturnEventTypePills(typeKey);
+}
+
+function renderReturnQuickTopupButtons(currency, originalAmount) {
+  const container = document.getElementById('rg-quick-topup-btns');
+  if (!container) return;
+  const base = Number(originalAmount) || 0;
+  const steps = currency === 'USD'
+    ? [{ label: 'ស្មើដើម', add: 0 }, { label: '+$5', add: 5 }, { label: '+$10', add: 10 }, { label: '+$20', add: 20 }]
+    : [{ label: 'ស្មើដើម', add: 0 }, { label: '+10,000 ៛', add: 10000 }, { label: '+20,000 ៛', add: 20000 }, { label: '+50,000 ៛', add: 50000 }];
+
+  container.innerHTML = steps.map(st => `
+    <button type="button" onclick="applyReturnTopup(${st.add})"
+      class="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold transition cursor-pointer">
+      ${st.label}
+    </button>
+  `).join('');
+}
+
+function applyReturnTopup(addAmount) {
+  const giftId = document.getElementById('rg-gift-id')?.value;
+  const gift = state.gifts.find(g => String(g.id) === String(giftId));
+  const amtInput = document.getElementById('rg-return-amount');
+  if (!gift || !amtInput) return;
+  const base = Number(gift.amount) || 0;
+  amtInput.value = base + Number(addAmount || 0);
+  updateReturnAmountDiffBadge();
+}
+
+function updateReturnAmountDiffBadge() {
+  const badge = document.getElementById('rg-diff-badge');
+  const giftId = document.getElementById('rg-gift-id')?.value;
+  const gift = state.gifts.find(g => String(g.id) === String(giftId));
+  const retAmt = parseFloat(document.getElementById('rg-return-amount')?.value || '0') || 0;
+  const retCurr = document.getElementById('rg-return-currency')?.value || 'KHR';
+  if (!badge || !gift || retAmt <= 0) {
+    if (badge) badge.classList.add('hidden');
+    return;
+  }
+  const origCurr = String(gift.currency || '').toUpperCase() === 'USD' ? 'USD' : 'KHR';
+  if (origCurr !== retCurr) {
+    badge.classList.add('hidden');
+    return;
+  }
+  const delta = retAmt - (Number(gift.amount) || 0);
+  badge.classList.remove('hidden');
+  if (delta > 0) {
+    badge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200';
+    badge.textContent = `ថែមទឹក +${formatReturnMoney(delta, retCurr)}`;
+  } else if (delta === 0) {
+    badge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 border border-gray-200';
+    badge.textContent = 'ស្មើដើម';
+  } else {
+    badge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200';
+    badge.textContent = `${formatReturnMoney(delta, retCurr)}`;
+  }
+}
+
+function openReturnGiftModal(giftId) {
+  const gift = state.gifts.find(g => String(g.id) === String(giftId));
+  if (!gift) return;
+
+  const origCurr = String(gift.currency || '').toUpperCase() === 'USD' ? 'USD' : 'KHR';
+  const info = parseGiftReturnInfo(gift);
+
+  document.getElementById('rg-gift-id').value = gift.id;
+  document.getElementById('rg-guest-name').textContent = gift.guest_name || '—';
+  document.getElementById('rg-guest-location').textContent = [gift.village, gift.commune, gift.district, gift.province].filter(Boolean).join(', ') || 'មិនកំណត់ទីតាំង';
+  document.getElementById('rg-original-amount').textContent = formatReturnMoney(gift.amount, origCurr);
+
+  renderReturnEventTypePills(info ? info.eventType : 'ការ');
+  document.getElementById('rg-event-date').value = info ? (info.eventDate || '') : '';
+  const currSel = document.getElementById('rg-return-currency');
+  currSel.value = info ? (info.returnCurrency || origCurr) : origCurr;
+  const amtInput = document.getElementById('rg-return-amount');
+  amtInput.value = (info && info.returnAmount) ? info.returnAmount : (Number(gift.amount) || '');
+  document.getElementById('rg-extra-note').value = info ? (info.isStructured ? info.plainNote : '') : (gift.note || '');
+
+  const clearBtn = document.getElementById('rg-clear-btn');
+  if (clearBtn) {
+    if (info && info.isStructured) clearBtn.classList.remove('hidden');
+    else clearBtn.classList.add('hidden');
+  }
+
+  renderReturnQuickTopupButtons(currSel.value, gift.amount);
+  updateReturnAmountDiffBadge();
+
+  const modal = document.getElementById('return-gift-modal');
+  if (modal) {
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+}
+
+function closeReturnGiftModal() {
+  const modal = document.getElementById('return-gift-modal');
+  if (modal) {
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+  }
+}
+
+async function saveReturnGiftPlan(markSettled = false) {
+  const giftId = document.getElementById('rg-gift-id')?.value;
+  const gift = state.gifts.find(g => String(g.id) === String(giftId));
+  if (!gift) return;
+
+  const eventType = document.getElementById('rg-event-type')?.value || 'ការ';
+  const eventDate = document.getElementById('rg-event-date')?.value || '';
+  const returnAmount = parseFloat(document.getElementById('rg-return-amount')?.value || '0') || 0;
+  const returnCurrency = document.getElementById('rg-return-currency')?.value || (gift.currency === 'USD' ? 'USD' : 'KHR');
+  const extraNote = document.getElementById('rg-extra-note')?.value.trim() || '';
+
+  const newNote = buildGiftNoteWithReturnInfo({ eventType, eventDate, returnAmount, returnCurrency }, extraNote);
+  const newStatus = markSettled ? 'សងដៃរួច' : (gift.status || 'ជំពាក់ដៃយើង');
+
+  gift.note = newNote;
+  gift.status = newStatus;
+
+  closeReturnGiftModal();
+  renderDashboard();
+  renderGiftsTable();
+  showToast(
+    markSettled
+      ? `✅ បានបញ្ជាក់សងដៃ "${gift.guest_name}" រួចរាល់!`
+      : `📅 បានរក្សាទុកការណាត់សងដៃ "${gift.guest_name}" ជោគជ័យ!`,
+    'success'
+  );
+
+  if (state.apiUrl) {
+    callBackend('updateGift', 'POST', { id: gift.id, note: newNote, status: newStatus }, true).then(res => {
+      if (!res || !res.success) {
+        showToast('ចំណាំ៖ ការរក្សាទុកទៅ Google Sheet មានបញ្ហាបណ្តោះអាសន្ន', 'warning');
+      }
+    });
+  }
+}
+
+async function clearGiftReturnPlan() {
+  const giftId = document.getElementById('rg-gift-id')?.value;
+  const gift = state.gifts.find(g => String(g.id) === String(giftId));
+  if (!gift) return;
+  const info = parseGiftReturnInfo(gift);
+  const cleanNote = info ? info.plainNote : gift.note;
+
+  gift.note = cleanNote;
+  closeReturnGiftModal();
+  renderDashboard();
+  renderGiftsTable();
+  showToast(`បានលុបការណាត់សងដៃ "${gift.guest_name}"`, 'info');
+
+  if (state.apiUrl) {
+    callBackend('updateGift', 'POST', { id: gift.id, note: cleanNote }, true);
+  }
 }
 
 // ==========================================
@@ -2120,12 +2559,14 @@ function filterGiftsByCard(cardType) {
 }
 
 function updateGiftCardHighlights(statusFilter) {
-  ['gift-card-all', 'gift-card-owed', 'gift-card-multi', 'gift-card-settled'].forEach(id => {
+  ['gift-card-all', 'gift-card-owed', 'gift-card-upcoming', 'gift-card-multi', 'gift-card-settled'].forEach(id => {
     const el = document.getElementById(id);
-    if (el) el.classList.remove('ring-2', 'ring-pink-500', 'ring-blue-500', 'ring-rose-500', 'ring-emerald-500');
+    if (el) el.classList.remove('ring-2', 'ring-pink-500', 'ring-blue-500', 'ring-amber-500', 'ring-rose-500', 'ring-emerald-500');
   });
   if (statusFilter === 'ជំពាក់ដៃយើង') {
     document.getElementById('gift-card-owed')?.classList.add('ring-2', 'ring-blue-500');
+  } else if (statusFilter === '__upcoming__') {
+    document.getElementById('gift-card-upcoming')?.classList.add('ring-2', 'ring-amber-500');
   } else if (statusFilter === '__multi__') {
     document.getElementById('gift-card-multi')?.classList.add('ring-2', 'ring-rose-500');
   } else if (statusFilter === 'សងដៃរួច') {
@@ -2523,13 +2964,21 @@ function renderGiftsTable() {
       multiRecords += info.owedCount;
     }
   });
+  const upcomingStats = getUpcomingReturnStats();
   const sumTotalEl = document.getElementById('gift-sum-total');
   const sumOwedEl = document.getElementById('gift-sum-owed');
+  const sumUpcomingEl = document.getElementById('gift-sum-upcoming');
+  const sumUpcomingBudgetEl = document.getElementById('gift-sum-upcoming-budget');
   const sumMultiPeopleEl = document.getElementById('gift-sum-multi-people');
   const sumMultiRecEl = document.getElementById('gift-sum-multi-records');
   const sumSettledEl = document.getElementById('gift-sum-settled');
   if (sumTotalEl) sumTotalEl.textContent = state.gifts.length;
   if (sumOwedEl) sumOwedEl.textContent = owedRecords;
+  if (sumUpcomingEl) sumUpcomingEl.textContent = upcomingStats.items.length;
+  if (sumUpcomingBudgetEl) {
+    const bTxt = formatBudgetSummary(upcomingStats.budgetUSD, upcomingStats.budgetKHR);
+    sumUpcomingBudgetEl.textContent = bTxt ? `ត្រៀម ≈ ${bTxt}` : 'ត្រៀមថវិកាសងគេ';
+  }
   if (sumMultiPeopleEl) sumMultiPeopleEl.textContent = multiPeople;
   if (sumMultiRecEl) sumMultiRecEl.textContent = multiPeople > 0 ? `នាក់ (${multiRecords} កំណត់ត្រា)` : 'នាក់ (×2, ×3 ឡើង)';
   if (sumSettledEl) sumSettledEl.textContent = settledRecords;
@@ -2546,10 +2995,13 @@ function renderGiftsTable() {
                       String(g.guest_side || '').toLowerCase().includes(searchQuery) ||
                       String(g.note || '').toLowerCase().includes(searchQuery);
     const info = debtByKey.get(getGiftGuestKey(g));
+    const returnInfo = parseGiftReturnInfo(g);
     const matchStatus = statusFilter === 'all' ||
-                        (statusFilter === '__multi__'
-                          ? Boolean(info && info.owedCount >= 2 && g.status !== 'សងដៃរួច' && g.status !== 'ជំពាក់គេ')
-                          : (g.status || 'ជំពាក់ដៃយើង') === statusFilter);
+                        (statusFilter === '__upcoming__'
+                          ? Boolean(returnInfo && g.status !== 'សងដៃរួច')
+                          : (statusFilter === '__multi__'
+                              ? Boolean(info && info.owedCount >= 2 && g.status !== 'សងដៃរួច' && g.status !== 'ជំពាក់គេ')
+                              : (g.status || 'ជំពាក់ដៃយើង') === statusFilter));
     const matchCurrency = currencyFilter === 'all' || g.currency === currencyFilter;
     const matchSide = sideFilter === 'all' || g.guest_side === sideFilter;
     let matchLoc = true;
@@ -2568,6 +3020,14 @@ function renderGiftsTable() {
     }
     return matchName && matchStatus && matchCurrency && matchSide && matchLoc;
   });
+
+  if (statusFilter === '__upcoming__') {
+    filtered.sort((a, b) => {
+      const da = parseGiftReturnInfo(a)?.eventDate || '9999-12-31';
+      const db = parseGiftReturnInfo(b)?.eventDate || '9999-12-31';
+      return da.localeCompare(db);
+    });
+  }
 
   document.getElementById('gift-filter-count').textContent = `បង្ហាញ ${filtered.length} នៃចំណងដៃសរុប ${state.gifts.length}`;
 
@@ -2592,10 +3052,13 @@ function renderGiftsTable() {
   tbody.innerHTML = pageItems.map((g, idx) => {
     const isSettled = g.status === 'សងដៃរួច';
     const debtInfo = debtByKey.get(getGiftGuestKey(g));
+    const returnInfo = parseGiftReturnInfo(g);
+    const returnBadgesHtml = renderGiftReturnBadgesHtml(g);
+    const displayNote = returnInfo ? (returnInfo.isStructured ? returnInfo.plainNote : '') : (g.note || '');
     const multiBadge = (!isSettled && g.status !== 'ជំពាក់គេ') ? getGiftMultiDebtBadgeHtml(debtInfo, g.id) : '';
     const rowBg = isSettled
       ? 'bg-emerald-50/35 hover:bg-emerald-50/60'
-      : (debtInfo && debtInfo.owedCount >= 3 && g.status !== 'ជំពាក់គេ' ? 'bg-rose-50/35 hover:bg-rose-50/60' : 'hover:bg-pink-50/40');
+      : (returnInfo ? 'bg-amber-50/40 hover:bg-amber-50/70' : (debtInfo && debtInfo.owedCount >= 3 && g.status !== 'ជំពាក់គេ' ? 'bg-rose-50/35 hover:bg-rose-50/60' : 'hover:bg-pink-50/40'));
     return `
     <tr class="border-b transition ${rowBg}">
       <td class="px-4 py-3 text-sm text-gray-400">${startIndex + idx + 1}</td>
@@ -2622,13 +3085,19 @@ function renderGiftsTable() {
       <td class="px-4 py-3 text-xs text-gray-600">
         ${[g.village, g.commune, g.district, g.province].filter(Boolean).join(', ') || '—'}
       </td>
-      <td class="px-4 py-3 text-xs text-gray-500 max-w-xs truncate">${escapeHtml(g.note || '—')}</td>
+      <td class="px-4 py-3 text-xs text-gray-500 max-w-xs">
+        ${returnBadgesHtml}
+        ${displayNote ? `<div class="truncate ${returnBadgesHtml ? 'mt-0.5 text-[11px] text-gray-500' : ''}" title="${escapeHtml(displayNote)}">${escapeHtml(displayNote)}</div>` : (!returnBadgesHtml ? '—' : '')}
+      </td>
       <td class="px-4 py-3 text-xs text-gray-400">${g.created_at ? g.created_at.substring(0, 16) : '—'}</td>
       <td class="px-4 py-3 text-right space-x-1 whitespace-nowrap">
-        <button onclick="editGift('${g.id}')" class="px-2.5 py-1 text-xs font-medium text-pink-700 bg-pink-100 hover:bg-pink-200 rounded-md transition" title="កែប្រែ">
+        <button onclick="openReturnGiftModal('${g.id}')" class="px-2.5 py-1 text-xs font-semibold ${returnInfo && !isSettled ? 'text-amber-900 bg-amber-200 hover:bg-amber-300' : 'text-amber-700 bg-amber-100 hover:bg-amber-200'} rounded-md transition cursor-pointer" title="ណាត់ទៅសងដៃ / កំណត់ទឹកប្រាក់ត្រូវសង">
+          <i class="fa-solid fa-calendar-check"></i> សងដៃ
+        </button>
+        <button onclick="editGift('${g.id}')" class="px-2.5 py-1 text-xs font-medium text-pink-700 bg-pink-100 hover:bg-pink-200 rounded-md transition cursor-pointer" title="កែប្រែ">
           <i class="fa-solid fa-pen-to-square"></i> កែ
         </button>
-        <button onclick="deleteGift('${g.id}')" class="px-2.5 py-1 text-xs font-medium text-rose-700 bg-rose-100 hover:bg-rose-200 rounded-md transition" title="លុប">
+        <button onclick="deleteGift('${g.id}')" class="px-2.5 py-1 text-xs font-medium text-rose-700 bg-rose-100 hover:bg-rose-200 rounded-md transition cursor-pointer" title="លុប">
           <i class="fa-solid fa-trash-can"></i> លុប
         </button>
       </td>
@@ -2641,10 +3110,13 @@ function renderGiftsTable() {
     mobileList.innerHTML = pageItems.map(g => {
       const isSettled = g.status === 'សងដៃរួច';
       const debtInfo = debtByKey.get(getGiftGuestKey(g));
+      const returnInfo = parseGiftReturnInfo(g);
+      const returnBadgesHtml = renderGiftReturnBadgesHtml(g, true);
+      const displayNote = returnInfo ? (returnInfo.isStructured ? returnInfo.plainNote : '') : (g.note || '');
       const multiBadge = (!isSettled && g.status !== 'ជំពាក់គេ') ? getGiftMultiDebtBadgeHtml(debtInfo, g.id) : '';
       const cardBg = isSettled
         ? 'bg-emerald-50/35'
-        : (debtInfo && debtInfo.owedCount >= 3 && g.status !== 'ជំពាក់គេ' ? 'bg-rose-50/35' : '');
+        : (returnInfo ? 'bg-amber-50/40' : (debtInfo && debtInfo.owedCount >= 3 && g.status !== 'ជំពាក់គេ' ? 'bg-rose-50/35' : ''));
       return `
       <div class="p-4 hover:bg-pink-50/30 transition border-b border-gray-100 last:border-b-0 space-y-2.5 ${cardBg}">
         <div class="flex items-start justify-between gap-2">
@@ -2671,7 +3143,9 @@ function renderGiftsTable() {
           </div>
         </div>
 
-        ${(g.province || g.district || g.commune || g.village || g.note) ? `
+        ${returnBadgesHtml ? `<div class="p-2 rounded-xl bg-amber-50/80 border border-amber-200/70">${returnBadgesHtml}</div>` : ''}
+
+        ${(g.province || g.district || g.commune || g.village || displayNote) ? `
           <div class="text-xs text-gray-600 bg-pink-50/40 p-2.5 rounded-xl border border-pink-100/50 space-y-1">
             ${(g.province || g.district || g.commune || g.village) ? `
               <div class="flex items-center gap-1.5 text-gray-700">
@@ -2679,10 +3153,10 @@ function renderGiftsTable() {
                 <span>${[g.village, g.commune, g.district, g.province].filter(Boolean).join(', ')}</span>
               </div>
             ` : ''}
-            ${g.note ? `
+            ${displayNote ? `
               <div class="flex items-start gap-1.5 text-gray-500">
                 <i class="fa-regular fa-comment-dots text-gray-400 text-[11px] mt-0.5"></i>
-                <span class="italic">${escapeHtml(g.note)}</span>
+                <span class="italic">${escapeHtml(displayNote)}</span>
               </div>
             ` : ''}
           </div>
@@ -2690,11 +3164,14 @@ function renderGiftsTable() {
 
         <div class="flex items-center justify-between pt-1 text-xs text-gray-400">
           <span class="text-[11px]">${g.created_at ? g.created_at.substring(0, 16) : ''}</span>
-          <div class="flex items-center gap-2">
-            <button onclick="editGift('${g.id}')" class="px-3 py-1.5 text-xs font-semibold text-pink-700 bg-pink-50 hover:bg-pink-100 rounded-lg transition flex items-center gap-1">
-              <i class="fa-solid fa-pen-to-square"></i> កែប្រែ
+          <div class="flex items-center gap-1.5">
+            <button onclick="openReturnGiftModal('${g.id}')" class="px-2.5 py-1.5 text-xs font-semibold ${returnInfo && !isSettled ? 'text-amber-900 bg-amber-200' : 'text-amber-800 bg-amber-50 hover:bg-amber-100'} rounded-lg transition flex items-center gap-1 cursor-pointer">
+              <i class="fa-solid fa-calendar-check"></i> សងដៃ
             </button>
-            <button onclick="deleteGift('${g.id}')" class="px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg transition flex items-center gap-1">
+            <button onclick="editGift('${g.id}')" class="px-2.5 py-1.5 text-xs font-semibold text-pink-700 bg-pink-50 hover:bg-pink-100 rounded-lg transition flex items-center gap-1 cursor-pointer">
+              <i class="fa-solid fa-pen-to-square"></i> កែ
+            </button>
+            <button onclick="deleteGift('${g.id}')" class="px-2.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg transition flex items-center gap-1 cursor-pointer">
               <i class="fa-solid fa-trash-can"></i> លុប
             </button>
           </div>
@@ -4777,8 +5254,28 @@ function initEventListeners() {
     });
   }
 
+  // Return Gift Modal Form & Live Calculations
+  const returnGiftForm = document.getElementById('return-gift-form');
+  if (returnGiftForm) {
+    returnGiftForm.addEventListener('submit', e => {
+      e.preventDefault();
+      saveReturnGiftPlan(false);
+    });
+  }
+  const rgAmtInput = document.getElementById('rg-return-amount');
+  if (rgAmtInput) rgAmtInput.addEventListener('input', updateReturnAmountDiffBadge);
+  const rgCurrSel = document.getElementById('rg-return-currency');
+  if (rgCurrSel) {
+    rgCurrSel.addEventListener('change', () => {
+      const gId = document.getElementById('rg-gift-id')?.value;
+      const g = state.gifts.find(item => String(item.id) === String(gId));
+      renderReturnQuickTopupButtons(rgCurrSel.value, g ? g.amount : 0);
+      updateReturnAmountDiffBadge();
+    });
+  }
+
   // Close modals when clicking backdrop
-  ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'delete-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal', 'inv-locations-manager-modal', 'gift-locations-manager-modal'].forEach(modalId => {
+  ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'delete-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal', 'inv-locations-manager-modal', 'gift-locations-manager-modal', 'return-gift-modal'].forEach(modalId => {
     const modalEl = document.getElementById(modalId);
     if (modalEl) {
       modalEl.addEventListener('click', (e) => {
@@ -4793,7 +5290,7 @@ function initEventListeners() {
   // Close modals on Escape key
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'delete-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal', 'inv-locations-manager-modal', 'gift-locations-manager-modal'].forEach(modalId => {
+      ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'delete-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal', 'inv-locations-manager-modal', 'gift-locations-manager-modal', 'return-gift-modal'].forEach(modalId => {
         const modalEl = document.getElementById(modalId);
         if (modalEl && !modalEl.classList.contains('hidden')) {
           modalEl.classList.add('hidden');
