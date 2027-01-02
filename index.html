@@ -341,10 +341,16 @@
               </h3>
               <p class="text-[11px] sm:text-xs text-amber-700" id="dash-upcoming-budget-text">សរុបថវិកាត្រូវត្រៀមសងគេ</p>
             </div>
-            <button type="button" onclick="openUpcomingReturnsFromDashboard()" class="text-xs font-bold text-amber-800 hover:text-amber-950 bg-amber-100 hover:bg-amber-200 px-3 py-1.5 rounded-xl transition flex items-center gap-1 self-start sm:self-auto cursor-pointer">
-              <span>មើលទាំងអស់</span>
-              <i class="fa-solid fa-arrow-right text-[10px]"></i>
-            </button>
+            <div class="flex items-center gap-2 self-start sm:self-auto">
+              <button type="button" onclick="openMonthlyEventsModal()" class="text-xs font-bold text-indigo-800 hover:text-indigo-950 bg-indigo-100 hover:bg-indigo-200 px-3 py-1.5 rounded-xl transition flex items-center gap-1 cursor-pointer">
+                <i class="fa-solid fa-calendar-days text-[11px]"></i>
+                <span>របាយការណ៍ ១២ ខែ</span>
+              </button>
+              <button type="button" onclick="openUpcomingReturnsFromDashboard()" class="text-xs font-bold text-amber-800 hover:text-amber-950 bg-amber-100 hover:bg-amber-200 px-3 py-1.5 rounded-xl transition flex items-center gap-1 cursor-pointer">
+                <span>មើលទាំងអស់</span>
+                <i class="fa-solid fa-arrow-right text-[10px]"></i>
+              </button>
+            </div>
           </div>
           <div id="dash-upcoming-returns-list" class="space-y-2"></div>
         </div>
@@ -856,6 +862,12 @@
                 <span class="hidden lg:inline">បង្រួមភូមិ</span>
               </button>
             </div>
+
+            <!-- Monthly Events Report Button (មករា–ធ្នូ) -->
+            <button type="button" onclick="openMonthlyEventsModal()" class="w-full sm:w-auto px-3.5 py-2 bg-gradient-to-r from-indigo-600 to-violet-500 hover:from-indigo-700 hover:to-violet-600 text-white rounded-xl text-xs font-bold shadow-md transition flex items-center justify-center gap-1.5 cursor-pointer" title="មើលរបាយការណ៍កម្មវិធី &amp; ចំណាយចងដៃប្រចាំខែ មករា–ធ្នូ">
+              <i class="fa-solid fa-calendar-days"></i>
+              <span>របាយការណ៍ខែ</span>
+            </button>
 
             <!-- Export Wedding Souvenir Book Button -->
             <button type="button" onclick="openExportBookModal()" class="w-full sm:w-auto px-3.5 py-2 bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-600 hover:to-rose-600 text-white rounded-xl text-xs font-bold shadow-md transition flex items-center justify-center gap-1.5" title="រៀបចំ និងបោះពុម្ពជាសៀវភៅ">
@@ -1813,7 +1825,7 @@
       </div>
 
       <!-- Guest Summary Header -->
-      <div class="p-3 rounded-2xl bg-gradient-to-r from-pink-50 to-amber-50 border border-pink-100 mb-4 flex items-center justify-between gap-2">
+      <div class="p-3 rounded-2xl bg-gradient-to-r from-pink-50 to-amber-50 border border-pink-100 mb-3 flex items-center justify-between gap-2">
         <div class="min-w-0">
           <div class="font-bold text-gray-900 text-sm truncate" id="rg-guest-name">—</div>
           <div class="text-[11px] text-gray-500 truncate" id="rg-guest-location">—</div>
@@ -1824,9 +1836,27 @@
         </div>
       </div>
 
+      <!-- Existing Events History Timeline (Multi-Event Support) -->
+      <div id="rg-events-history-box" class="hidden mb-4 p-3 rounded-2xl bg-gray-50 border border-gray-200/80 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-gray-700 flex items-center gap-1.5">
+            <i class="fa-solid fa-clock-rotate-left text-indigo-500"></i>
+            <span id="rg-history-heading">ប្រវត្តិកម្មវិធីសង/ចងដៃ</span>
+          </span>
+          <button type="button" onclick="startNewReturnEventInModal()"
+            class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold transition cursor-pointer flex items-center gap-1">
+            <i class="fa-solid fa-plus text-[10px]"></i> <span>បន្ថែមកម្មវិធីថ្មី</span>
+          </button>
+        </div>
+        <div id="rg-events-history-list" class="space-y-1.5 max-h-40 overflow-y-auto pr-0.5"></div>
+      </div>
+
       <form id="return-gift-form" class="space-y-4">
         <input type="hidden" id="rg-gift-id">
+        <input type="hidden" id="rg-edit-index" value="-1">
         <input type="hidden" id="rg-event-type" value="ការ">
+
+        <div id="rg-form-mode-label" class="hidden text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-1.5"></div>
 
         <!-- 1. Event Type Quick Pills -->
         <div>
@@ -1890,6 +1920,84 @@
     </div>
   </div>
 
+  <!-- ======================================================== -->
+  <!-- MODAL: MONTHLY / YEARLY RETURN EVENTS REPORT (មករា–ធ្នូ) -->
+  <!-- ======================================================== -->
+  <div id="monthly-events-modal" class="hidden fixed inset-0 z-[79] items-center justify-center bg-black/50 backdrop-blur-sm p-3 sm:p-4">
+    <div class="bg-white rounded-3xl p-4 sm:p-6 w-full max-w-4xl shadow-2xl border border-indigo-100 my-auto max-h-[92vh] flex flex-col">
+      <!-- Header -->
+      <div class="flex items-center justify-between border-b border-gray-100 pb-3 mb-3 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-indigo-600 to-violet-500 text-white flex items-center justify-center shadow-md shadow-indigo-200">
+            <i class="fa-solid fa-calendar-days text-base"></i>
+          </div>
+          <div>
+            <h3 class="text-base sm:text-lg font-bold text-gray-900">របាយការណ៍កម្មវិធី &amp; ចំណាយចងដៃ (មករា – ធ្នូ)</h3>
+            <p class="text-[11px] text-gray-500">ពិនិត្យចំនួនកម្មវិធី ប្រភេទកម្មវិធី និងចំណាយសរុបប្រចាំខែ / ប្រចាំឆ្នាំ</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeMonthlyEventsModal()" class="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-400 hover:text-gray-600 flex items-center justify-center transition cursor-pointer">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- Filter Controls -->
+      <div class="flex flex-wrap items-center gap-2 mb-3 shrink-0">
+        <select id="me-year-filter" onchange="renderMonthlyEventsReport()" class="px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-bold text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+        <select id="me-type-filter" onchange="renderMonthlyEventsReport()" class="px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <option value="all">កម្មវិធីទាំងអស់</option>
+          <option value="ការ">💍 ការ</option>
+          <option value="ឡើងផ្ទះ">🏠 ឡើងផ្ទះ</option>
+          <option value="បង្កក់កូន">👶 បង្កក់កូន</option>
+          <option value="ភ្ជាប់ពាក្យ">💐 ភ្ជាប់ពាក្យ</option>
+          <option value="ខួបកំណើត">🎂 ខួបកំណើត</option>
+          <option value="បុណ្យ">🙏 បុណ្យ</option>
+          <option value="ផ្សេងៗ">📌 ផ្សេងៗ</option>
+        </select>
+        <select id="me-status-filter" onchange="renderMonthlyEventsReport()" class="px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <option value="all">ស្ថានភាពទាំងអស់</option>
+          <option value="done">✅ បានសងរួច</option>
+          <option value="pending">⏰ រង់ចាំទៅសង</option>
+        </select>
+      </div>
+
+      <!-- Month Quick Pills (មករា–ធ្នូ) -->
+      <div id="me-month-pills" class="flex flex-wrap gap-1.5 mb-3 shrink-0"></div>
+
+      <!-- Summary Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-3 shrink-0">
+        <div class="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200">
+          <div class="text-[11px] font-bold text-indigo-700">ចំនួនកម្មវិធីសរុប</div>
+          <div class="text-xl font-extrabold text-indigo-900 mt-0.5" id="me-sum-count">0 កម្មវិធី</div>
+          <div class="text-[10px] text-indigo-700 mt-0.5" id="me-sum-count-sub">✅ សងរួច: 0 • ⏰ រង់ចាំ: 0</div>
+        </div>
+        <div class="p-3 rounded-2xl bg-amber-50/70 border border-amber-200">
+          <div class="text-[11px] font-bold text-amber-800">ចំណាយចង/សងដៃសរុប</div>
+          <div class="text-xl font-extrabold text-amber-900 mt-0.5" id="me-sum-total">0</div>
+          <div class="text-[10px] text-amber-700 mt-0.5">រួមទាំងសងរួច &amp; ណាត់រង់ចាំ</div>
+        </div>
+        <div class="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200">
+          <div class="text-[11px] font-bold text-emerald-800">បានសងរួច vs នៅត្រៀម</div>
+          <div class="text-xs font-extrabold text-emerald-800 mt-1" id="me-sum-paid">✅ សងរួច: 0</div>
+          <div class="text-xs font-bold text-rose-700 mt-0.5" id="me-sum-pending">⏰ នៅត្រៀម: 0</div>
+        </div>
+      </div>
+
+      <!-- Event Type Breakdown Chips -->
+      <div id="me-type-breakdown" class="flex flex-wrap gap-1.5 mb-3 shrink-0"></div>
+
+      <!-- Scrollable Body: 12-Month Summary Table OR Month Detail List -->
+      <div id="me-report-content" class="flex-1 overflow-y-auto pr-1"></div>
+
+      <!-- Footer -->
+      <div class="flex items-center justify-end pt-3 mt-3 border-t border-gray-100 shrink-0">
+        <button type="button" onclick="closeMonthlyEventsModal()" class="px-4 py-2 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-100 text-xs font-semibold transition cursor-pointer">
+          បិទ
+        </button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col space-y-2 pointer-events-none"></div>
 
   <!-- Global Loading Spinner -->
@@ -1901,7 +2009,7 @@
   </div>
 
   <!-- Core JavaScript -->
-  <script src="js/app.js?v=20270101b"></script>
+  <script src="js/app.js?v=20270102a"></script>
 </body>
 </html>
 

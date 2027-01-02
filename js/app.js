@@ -2060,34 +2060,48 @@ function getReturnEventMeta(eventType) {
   return RETURN_EVENT_TYPES.find(t => t.key === clean) || { key: clean || 'ផ្សេងៗ', label: `📌 ${clean || 'ផ្សេងៗ'}`, icon: '📌' };
 }
 
-function parseGiftReturnInfo(gift) {
+const KHMER_MONTH_NAMES = [
+  'មករា', 'កុម្ភៈ', 'មីនា', 'មេសា', 'ឧសភា', 'មិថុនា',
+  'កក្កដា', 'សីហា', 'កញ្ញា', 'តុលា', 'វិច្ឆិកា', 'ធ្នូ'
+];
+
+function parseSingleReturnEventTag(content, gift) {
+  const parts = String(content || '').split('|').map(p => p.trim());
+  const eventType = (parts[0] || 'ការ').replace('បង្កាកកូន', 'បង្កក់កូន');
+  const eventDate = (parts[1] && /^\d{4}-\d{2}-\d{2}$/.test(parts[1])) ? parts[1] : '';
+  let returnAmount = null;
+  let returnCurrency = String(gift?.currency || '').toUpperCase() === 'USD' ? 'USD' : 'KHR';
+
+  if (parts[2]) {
+    if (parts[2].includes('$') || /USD/i.test(parts[2])) returnCurrency = 'USD';
+    else if (parts[2].includes('៛') || /KHR/i.test(parts[2])) returnCurrency = 'KHR';
+    const numVal = parseFloat(parts[2].replace(/[^\d.]/g, ''));
+    if (!isNaN(numVal) && numVal > 0) returnAmount = numVal;
+  }
+
+  let done = gift?.status === 'សងដៃរួច';
+  if (parts[3] !== undefined && parts[3] !== '') {
+    done = /^(រួច|done|paid|settled|សងរួច|សងដៃរួច)$/i.test(parts[3]);
+  }
+
+  return { eventType, eventDate, returnAmount, returnCurrency, done };
+}
+
+function parseGiftReturnEvents(gift) {
   const rawNote = String(gift?.note || '').trim();
-  if (!rawNote) return null;
+  if (!rawNote) return { events: [], plainNote: '', isStructured: false };
 
-  // 1. Structured tag: [សងដៃ: ការ | 2027-01-03 | 80000 ៛] extra note...
-  const tagMatch = rawNote.match(/^\[សងដៃ:\s*([^\]]+)\]\s*([\s\S]*)$/);
-  if (tagMatch) {
-    const parts = tagMatch[1].split('|').map(p => p.trim());
-    const eventType = (parts[0] || 'ការ').replace('បង្កាកកូន', 'បង្កក់កូន');
-    const eventDate = (parts[1] && /^\d{4}-\d{2}-\d{2}$/.test(parts[1])) ? parts[1] : '';
-    let returnAmount = null;
-    let returnCurrency = gift?.currency || 'KHR';
+  // 1. Parse ALL structured [សងដៃ: ...] tags (supports unlimited events across years!)
+  const tagRegex = /\[សងដៃ:\s*([^\]]+)\]/g;
+  const events = [];
+  let match;
+  while ((match = tagRegex.exec(rawNote)) !== null) {
+    events.push(parseSingleReturnEventTag(match[1], gift));
+  }
 
-    if (parts[2]) {
-      if (parts[2].includes('$') || /USD/i.test(parts[2])) returnCurrency = 'USD';
-      else if (parts[2].includes('៛') || /KHR/i.test(parts[2])) returnCurrency = 'KHR';
-      const numVal = parseFloat(parts[2].replace(/[^\d.]/g, ''));
-      if (!isNaN(numVal) && numVal > 0) returnAmount = numVal;
-    }
-
-    return {
-      isStructured: true,
-      eventType,
-      eventDate,
-      returnAmount,
-      returnCurrency,
-      plainNote: (tagMatch[2] || '').trim()
-    };
+  if (events.length > 0) {
+    const plainNote = rawNote.replace(/\[សងដៃ:\s*[^\]]+\]/g, '').replace(/\s{2,}/g, ' ').trim();
+    return { events, plainNote, isStructured: true };
   }
 
   // 2. Smart auto-detect from plain-text notes (e.g. "ការ ថ្ងៃទី 03 មករា ឆ្នាំ 2027")
@@ -2119,29 +2133,49 @@ function parseGiftReturnInfo(gift) {
 
   if (detectedType && detectedDate) {
     return {
-      isStructured: false,
-      eventType: detectedType,
-      eventDate: detectedDate,
-      returnAmount: null,
-      returnCurrency: gift?.currency || 'KHR',
-      plainNote: rawNote
+      events: [{
+        eventType: detectedType,
+        eventDate: detectedDate,
+        returnAmount: null,
+        returnCurrency: String(gift?.currency || '').toUpperCase() === 'USD' ? 'USD' : 'KHR',
+        done: gift?.status === 'សងដៃរួច'
+      }],
+      plainNote: rawNote,
+      isStructured: false
     };
   }
 
-  return null;
+  return { events: [], plainNote: rawNote, isStructured: false };
 }
 
-function buildGiftNoteWithReturnInfo(info, extraNote = '') {
+function parseGiftReturnInfo(gift) {
+  const parsed = parseGiftReturnEvents(gift);
+  if (parsed.events.length === 0) return null;
+  // Return soonest pending event, else latest event
+  const pending = parsed.events.filter(e => !e.done)
+    .sort((a, b) => (a.eventDate || '9999-12-31').localeCompare(b.eventDate || '9999-12-31'));
+  const primary = pending.length > 0 ? pending[0] : parsed.events[parsed.events.length - 1];
+  return {
+    ...primary,
+    events: parsed.events,
+    plainNote: parsed.plainNote,
+    isStructured: parsed.isStructured
+  };
+}
+
+function buildGiftNoteWithEvents(events, extraNote = '') {
   const cleanExtra = String(extraNote || '').trim();
-  if (!info) return cleanExtra;
-  const parts = [info.eventType || 'ការ'];
-  if (info.eventDate) parts.push(info.eventDate);
-  if (info.returnAmount && Number(info.returnAmount) > 0) {
-    const amtNum = Number(info.returnAmount);
-    parts.push(info.returnCurrency === 'USD' ? `$${amtNum.toLocaleString()}` : `${amtNum.toLocaleString()} ៛`);
-  }
-  const tag = `[សងដៃ: ${parts.join(' | ')}]`;
-  return cleanExtra ? `${tag} ${cleanExtra}` : tag;
+  const tags = (events || []).map(ev => {
+    const parts = [ev.eventType || 'ការ', ev.eventDate || ''];
+    const amtNum = Number(ev.returnAmount) || 0;
+    const amtStr = amtNum > 0
+      ? (ev.returnCurrency === 'USD' ? `$${amtNum.toLocaleString()}` : `${amtNum.toLocaleString()} ៛`)
+      : '';
+    parts.push(amtStr);
+    parts.push(ev.done ? 'រួច' : 'រង់ចាំ');
+    return `[សងដៃ: ${parts.join(' | ')}]`;
+  });
+  return [...tags, cleanExtra].filter(Boolean).join(' ');
 }
 
 function getReturnDaysDiff(dateStr) {
@@ -2165,46 +2199,69 @@ function formatReturnMoney(amount, currency) {
 }
 
 function renderGiftReturnBadgesHtml(gift, compact = false) {
-  const info = parseGiftReturnInfo(gift);
-  if (!info) return '';
-  const meta = getReturnEventMeta(info.eventType);
-  const isSettled = gift.status === 'សងដៃរួច';
-  const diff = info.eventDate ? getReturnDaysDiff(info.eventDate) : null;
+  const parsed = parseGiftReturnEvents(gift);
+  if (parsed.events.length === 0) return '';
 
-  let countdownHtml = '';
-  if (!isSettled && diff !== null) {
-    if (diff < 0) {
-      countdownHtml = `<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-100 text-rose-800 border border-rose-300 whitespace-nowrap">⚠️ ហួស ${Math.abs(diff)} ថ្ងៃ</span>`;
-    } else if (diff === 0) {
-      countdownHtml = `<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-500 text-white animate-pulse whitespace-nowrap">🔥 ថ្ងៃនេះ!</span>`;
-    } else if (diff <= 7) {
-      countdownHtml = `<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-orange-100 text-orange-800 border border-orange-300 whitespace-nowrap">⏰ នៅសល់ ${diff} ថ្ងៃ</span>`;
-    } else {
-      countdownHtml = `<span class="px-1.5 py-0.5 text-[10px] font-semibold rounded-full bg-sky-50 text-sky-700 border border-sky-200 whitespace-nowrap">📅 នៅសល់ ${diff} ថ្ងៃ</span>`;
+  const origCurr = String(gift.currency || '').toUpperCase() === 'USD' ? 'USD' : 'KHR';
+  let totalUSD = 0;
+  let totalKHR = 0;
+
+  const lines = parsed.events.map((ev, idx) => {
+    const meta = getReturnEventMeta(ev.eventType);
+    const isDone = ev.done || gift.status === 'សងដៃរួច';
+    const diff = ev.eventDate ? getReturnDaysDiff(ev.eventDate) : null;
+
+    let countdownHtml = '';
+    if (!isDone && diff !== null) {
+      if (diff < 0) {
+        countdownHtml = `<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-100 text-rose-800 border border-rose-300 whitespace-nowrap">⚠️ ហួស ${Math.abs(diff)} ថ្ងៃ</span>`;
+      } else if (diff === 0) {
+        countdownHtml = `<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-500 text-white animate-pulse whitespace-nowrap">🔥 ថ្ងៃនេះ!</span>`;
+      } else if (diff <= 7) {
+        countdownHtml = `<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-orange-100 text-orange-800 border border-orange-300 whitespace-nowrap">⏰ នៅសល់ ${diff} ថ្ងៃ</span>`;
+      } else {
+        countdownHtml = `<span class="px-1.5 py-0.5 text-[10px] font-semibold rounded-full bg-sky-50 text-sky-700 border border-sky-200 whitespace-nowrap">📅 នៅសល់ ${diff} ថ្ងៃ</span>`;
+      }
     }
+
+    let amountHtml = '';
+    if (ev.returnAmount && Number(ev.returnAmount) > 0) {
+      if (ev.returnCurrency === 'USD') totalUSD += Number(ev.returnAmount);
+      else totalKHR += Number(ev.returnAmount);
+
+      let diffTag = '';
+      if (parsed.events.length === 1 && origCurr === ev.returnCurrency) {
+        const delta = Number(ev.returnAmount) - (Number(gift.amount) || 0);
+        if (delta > 0) diffTag = ` (+${formatReturnMoney(delta, origCurr)})`;
+        else if (delta < 0) diffTag = ` (${formatReturnMoney(delta, origCurr)})`;
+      }
+      amountHtml = `<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full ${isDone ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'} whitespace-nowrap">${isDone ? '✅ បានសង' : 'សង'} ${formatReturnMoney(ev.returnAmount, ev.returnCurrency)}${diffTag}</span>`;
+    } else if (isDone) {
+      amountHtml = `<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap">✅ រួច</span>`;
+    }
+
+    const roundPrefix = parsed.events.length > 1 ? `<span class="text-[10px] font-bold text-gray-500">${idx + 1}.</span>` : '';
+    return `
+      <div class="flex flex-wrap items-center gap-1 ${compact ? '' : 'mt-0.5'}">
+        ${roundPrefix}
+        <span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full ${isDone ? 'bg-gray-100 text-gray-500 border border-gray-200 gift-settled-strike' : 'bg-amber-100 text-amber-800 border border-amber-200'} whitespace-nowrap">
+          ${meta.icon} ${escapeHtml(meta.key)}${ev.eventDate ? ' • ' + formatReturnDateDisplay(ev.eventDate) : ''}
+        </span>
+        ${countdownHtml}
+        ${amountHtml}
+      </div>
+    `;
+  });
+
+  if (parsed.events.length >= 2 && (totalUSD > 0 || totalKHR > 0)) {
+    lines.push(`
+      <div class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-[10px] font-bold text-indigo-800">
+        Σ សរុប ${parsed.events.length} ដង៖ ${formatBudgetSummary(totalUSD, totalKHR)}
+      </div>
+    `);
   }
 
-  let amountHtml = '';
-  if (info.returnAmount && Number(info.returnAmount) > 0) {
-    const origCurr = String(gift.currency || '').toUpperCase() === 'USD' ? 'USD' : 'KHR';
-    let diffTag = '';
-    if (origCurr === info.returnCurrency) {
-      const delta = Number(info.returnAmount) - (Number(gift.amount) || 0);
-      if (delta > 0) diffTag = ` (+${formatReturnMoney(delta, origCurr)})`;
-      else if (delta < 0) diffTag = ` (${formatReturnMoney(delta, origCurr)})`;
-    }
-    amountHtml = `<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full ${isSettled ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'} whitespace-nowrap">${isSettled ? 'បានសង' : 'សង'} ${formatReturnMoney(info.returnAmount, info.returnCurrency)}${diffTag}</span>`;
-  }
-
-  return `
-    <div class="flex flex-wrap items-center gap-1 ${compact ? '' : 'mt-0.5'}">
-      <span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">
-        ${meta.icon} ${escapeHtml(meta.key)}${info.eventDate ? ' • ' + formatReturnDateDisplay(info.eventDate) : ''}
-      </span>
-      ${countdownHtml}
-      ${amountHtml}
-    </div>
-  `;
+  return lines.join('');
 }
 
 function getUpcomingReturnStats() {
@@ -2213,15 +2270,17 @@ function getUpcomingReturnStats() {
   let budgetKHR = 0;
 
   state.gifts.forEach(g => {
-    if (g.status === 'សងដៃរួច') return;
-    const info = parseGiftReturnInfo(g);
-    if (!info) return;
-    const diff = info.eventDate ? getReturnDaysDiff(info.eventDate) : null;
-    const planAmt = info.returnAmount && info.returnAmount > 0 ? Number(info.returnAmount) : (Number(g.amount) || 0);
-    const planCurr = info.returnAmount && info.returnAmount > 0 ? info.returnCurrency : (String(g.currency || '').toUpperCase() === 'USD' ? 'USD' : 'KHR');
-    if (planCurr === 'USD') budgetUSD += planAmt;
-    else budgetKHR += planAmt;
-    items.push({ gift: g, info, diff, planAmt, planCurr });
+    const parsed = parseGiftReturnEvents(g);
+    parsed.events.forEach((ev, idx) => {
+      if (ev.done || g.status === 'សងដៃរួច') return;
+      const diff = ev.eventDate ? getReturnDaysDiff(ev.eventDate) : null;
+      const origCurr = String(g.currency || '').toUpperCase() === 'USD' ? 'USD' : 'KHR';
+      const planAmt = ev.returnAmount && ev.returnAmount > 0 ? Number(ev.returnAmount) : (Number(g.amount) || 0);
+      const planCurr = ev.returnAmount && ev.returnAmount > 0 ? ev.returnCurrency : origCurr;
+      if (planCurr === 'USD') budgetUSD += planAmt;
+      else budgetKHR += planAmt;
+      items.push({ gift: g, info: ev, eventIndex: idx, diff, planAmt, planCurr });
+    });
   });
 
   items.sort((a, b) => {
@@ -2296,20 +2355,27 @@ function getSettledReturnTotals() {
   let topupKHR = 0;
 
   state.gifts.forEach(g => {
-    if (g.status !== 'សងដៃរួច') return;
-    count++;
     const origCurr = String(g.currency || '').toUpperCase() === 'USD' || g.currency === '$' ? 'USD' : 'KHR';
     const origAmt = Number(g.amount) || 0;
-    const info = parseGiftReturnInfo(g);
-    const paidAmt = (info && info.returnAmount && Number(info.returnAmount) > 0) ? Number(info.returnAmount) : origAmt;
-    const paidCurr = (info && info.returnAmount && Number(info.returnAmount) > 0) ? info.returnCurrency : origCurr;
+    const parsed = parseGiftReturnEvents(g);
+    const doneEvents = parsed.events.filter(ev => ev.done);
 
-    if (paidCurr === 'USD') usd += paidAmt;
-    else khr += paidAmt;
-
-    if (origCurr === paidCurr && paidAmt > origAmt) {
-      if (paidCurr === 'USD') topupUSD += (paidAmt - origAmt);
-      else topupKHR += (paidAmt - origAmt);
+    if (doneEvents.length > 0) {
+      count += (g.status === 'សងដៃរួច' ? 1 : doneEvents.length);
+      doneEvents.forEach(ev => {
+        const paidAmt = (ev.returnAmount && Number(ev.returnAmount) > 0) ? Number(ev.returnAmount) : origAmt;
+        const paidCurr = (ev.returnAmount && Number(ev.returnAmount) > 0) ? ev.returnCurrency : origCurr;
+        if (paidCurr === 'USD') usd += paidAmt;
+        else khr += paidAmt;
+        if (origCurr === paidCurr && paidAmt > origAmt) {
+          if (paidCurr === 'USD') topupUSD += (paidAmt - origAmt);
+          else topupKHR += (paidAmt - origAmt);
+        }
+      });
+    } else if (g.status === 'សងដៃរួច') {
+      count++;
+      if (origCurr === 'USD') usd += origAmt;
+      else khr += origAmt;
     }
   });
 
@@ -2407,39 +2473,233 @@ function updateReturnAmountDiffBadge() {
   }
 }
 
-function openReturnGiftModal(giftId) {
+function renderReturnGiftHistoryInModal(gift, activeEditIdx = -1) {
+  const box = document.getElementById('rg-events-history-box');
+  const listEl = document.getElementById('rg-events-history-list');
+  const headingEl = document.getElementById('rg-history-heading');
+  if (!box || !listEl) return;
+
+  const parsed = parseGiftReturnEvents(gift);
+  if (parsed.events.length === 0) {
+    box.classList.add('hidden');
+    return;
+  }
+
+  box.classList.remove('hidden');
+  if (headingEl) {
+    headingEl.textContent = `ប្រវត្តិកម្មវិធីសង/ចងដៃ (${parsed.events.length} លើក)`;
+  }
+
+  const origCurr = String(gift.currency || '').toUpperCase() === 'USD' ? 'USD' : 'KHR';
+  listEl.innerHTML = parsed.events.map((ev, idx) => {
+    const meta = getReturnEventMeta(ev.eventType);
+    const isEditingThis = idx === activeEditIdx;
+    const amt = ev.returnAmount && ev.returnAmount > 0 ? ev.returnAmount : gift.amount;
+    const curr = ev.returnAmount && ev.returnAmount > 0 ? ev.returnCurrency : origCurr;
+    return `
+      <div class="p-2 rounded-xl border flex items-center justify-between gap-2 ${
+        isEditingThis
+          ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-300'
+          : (ev.done ? 'bg-emerald-50/60 border-emerald-200' : 'bg-white border-gray-200')
+      }">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-[10px] font-bold text-gray-500">លើកទី ${idx + 1}</span>
+            <span class="text-xs font-bold ${ev.done ? 'text-gray-500 gift-settled-strike' : 'text-gray-900'}">${meta.icon} ${escapeHtml(meta.key)}</span>
+            ${ev.eventDate ? `<span class="text-[11px] text-gray-500">• ${formatReturnDateDisplay(ev.eventDate)}</span>` : ''}
+            <span class="text-[11px] font-bold ${ev.done ? 'text-emerald-700' : 'text-amber-700'}">${formatReturnMoney(amt, curr)}</span>
+            <span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full ${ev.done ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${ev.done ? '✅ រួច' : '⏰ រង់ចាំ'}</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <button type="button" onclick="toggleReturnEventDone(${idx})" title="${ev.done ? 'ប្តូរទៅរង់ចាំវិញ' : 'បញ្ជាក់សងរួច'}"
+            class="px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${ev.done ? 'bg-gray-100 hover:bg-gray-200 text-gray-600' : 'bg-emerald-100 hover:bg-emerald-200 text-emerald-800'}">
+            ${ev.done ? '↩️' : '✅'}
+          </button>
+          <button type="button" onclick="editReturnEventInModal(${idx})" title="កែប្រែកម្មវិធីនេះ"
+            class="px-2 py-1 rounded-lg bg-pink-50 hover:bg-pink-100 text-pink-700 text-[11px] font-bold cursor-pointer transition">
+            ✏️
+          </button>
+          <button type="button" onclick="deleteReturnEventInModal(${idx})" title="លុបកម្មវិធីនេះ"
+            class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold cursor-pointer transition">
+            🗑️
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function setReturnModalFormMode(labelText = '', isNew = true) {
+  const modeEl = document.getElementById('rg-form-mode-label');
+  if (!modeEl) return;
+  if (!labelText) {
+    modeEl.classList.add('hidden');
+    return;
+  }
+  modeEl.classList.remove('hidden');
+  modeEl.className = isNew
+    ? 'text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-1.5'
+    : 'text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5';
+  modeEl.textContent = labelText;
+}
+
+function editReturnEventInModal(idx) {
+  const giftId = document.getElementById('rg-gift-id')?.value;
+  const gift = state.gifts.find(g => String(g.id) === String(giftId));
+  if (!gift) return;
+  const parsed = parseGiftReturnEvents(gift);
+  const ev = parsed.events[idx];
+  if (!ev) return;
+
+  const origCurr = String(gift.currency || '').toUpperCase() === 'USD' ? 'USD' : 'KHR';
+  document.getElementById('rg-edit-index').value = String(idx);
+  renderReturnEventTypePills(ev.eventType || 'ការ');
+  document.getElementById('rg-event-date').value = ev.eventDate || '';
+  const currSel = document.getElementById('rg-return-currency');
+  currSel.value = ev.returnCurrency || origCurr;
+  document.getElementById('rg-return-amount').value = (ev.returnAmount && ev.returnAmount > 0) ? ev.returnAmount : (Number(gift.amount) || '');
+  document.getElementById('rg-extra-note').value = parsed.isStructured ? parsed.plainNote : '';
+
+  renderReturnQuickTopupButtons(currSel.value, gift.amount);
+  updateReturnAmountDiffBadge();
+  renderReturnGiftHistoryInModal(gift, idx);
+  setReturnModalFormMode(`✏️ កំពុងកែប្រែកម្មវិធី លើកទី ${idx + 1} (${ev.eventType})`, false);
+}
+
+function startNewReturnEventInModal() {
+  const giftId = document.getElementById('rg-gift-id')?.value;
+  const gift = state.gifts.find(g => String(g.id) === String(giftId));
+  if (!gift) return;
+  const parsed = parseGiftReturnEvents(gift);
+  const origCurr = String(gift.currency || '').toUpperCase() === 'USD' ? 'USD' : 'KHR';
+
+  document.getElementById('rg-edit-index').value = '-1';
+  renderReturnEventTypePills('បង្កក់កូន');
+  document.getElementById('rg-event-date').value = '';
+  const currSel = document.getElementById('rg-return-currency');
+  currSel.value = origCurr;
+  document.getElementById('rg-return-amount').value = Number(gift.amount) || '';
+  document.getElementById('rg-extra-note').value = parsed.isStructured ? parsed.plainNote : '';
+
+  renderReturnQuickTopupButtons(currSel.value, gift.amount);
+  updateReturnAmountDiffBadge();
+  renderReturnGiftHistoryInModal(gift, -1);
+  setReturnModalFormMode(`➕ កំពុងបន្ថែមកម្មវិធីថ្មី (លើកទី ${parsed.events.length + 1})`, true);
+}
+
+async function persistGiftEventsUpdate(gift, events, plainNote, successMsg) {
+  const newNote = buildGiftNoteWithEvents(events, plainNote);
+  let newStatus = gift.status || 'ជំពាក់ដៃយើង';
+  if (events.length > 0) {
+    const doneCount = events.filter(e => e.done).length;
+    if (doneCount === events.length) newStatus = 'សងដៃរួច';
+    else if (doneCount > 0) newStatus = 'សងខ្លះ';
+    else if (newStatus === 'សងដៃរួច') newStatus = 'ជំពាក់ដៃយើង';
+  }
+
+  gift.note = newNote;
+  gift.status = newStatus;
+
+  renderDashboard();
+  renderGiftsTable();
+  if (!document.getElementById('monthly-events-modal')?.classList.contains('hidden')) {
+    renderMonthlyEventsReport();
+  }
+  if (successMsg) showToast(successMsg, 'success');
+
+  if (state.apiUrl) {
+    callBackend('updateGift', 'POST', { id: gift.id, note: newNote, status: newStatus }, true).then(res => {
+      if (!res || !res.success) {
+        showToast('ចំណាំ៖ ការរក្សាទុកទៅ Google Sheet មានបញ្ហាបណ្តោះអាសន្ន', 'warning');
+      }
+    });
+  }
+}
+
+async function toggleReturnEventDone(idx) {
+  const giftId = document.getElementById('rg-gift-id')?.value;
+  const gift = state.gifts.find(g => String(g.id) === String(giftId));
+  if (!gift) return;
+  const parsed = parseGiftReturnEvents(gift);
+  if (!parsed.events[idx]) return;
+
+  parsed.events[idx].done = !parsed.events[idx].done;
+  const plainNote = parsed.isStructured ? parsed.plainNote : '';
+  await persistGiftEventsUpdate(
+    gift,
+    parsed.events,
+    plainNote,
+    parsed.events[idx].done ? `✅ បានបញ្ជាក់សងរួច (លើកទី ${idx + 1})` : `↩️ បានប្តូរទៅរង់ចាំ (លើកទី ${idx + 1})`
+  );
+  renderReturnGiftHistoryInModal(gift, Number(document.getElementById('rg-edit-index')?.value));
+}
+
+async function deleteReturnEventInModal(idx) {
+  const giftId = document.getElementById('rg-gift-id')?.value;
+  const gift = state.gifts.find(g => String(g.id) === String(giftId));
+  if (!gift) return;
+  const parsed = parseGiftReturnEvents(gift);
+  if (!parsed.events[idx]) return;
+
+  parsed.events.splice(idx, 1);
+  const plainNote = parsed.isStructured ? parsed.plainNote : '';
+  await persistGiftEventsUpdate(gift, parsed.events, plainNote, 'បានលុបកម្មវិធីនោះចេញពីប្រវត្តិ');
+  if (parsed.events.length === 0) {
+    document.getElementById('rg-edit-index').value = '-1';
+    setReturnModalFormMode('');
+  }
+  renderReturnGiftHistoryInModal(gift, -1);
+}
+
+function openReturnGiftModal(giftId, focusEventIndex = null) {
   const gift = state.gifts.find(g => String(g.id) === String(giftId));
   if (!gift) return;
 
   const origCurr = String(gift.currency || '').toUpperCase() === 'USD' ? 'USD' : 'KHR';
-  const info = parseGiftReturnInfo(gift);
+  const parsed = parseGiftReturnEvents(gift);
 
   document.getElementById('rg-gift-id').value = gift.id;
   document.getElementById('rg-guest-name').textContent = gift.guest_name || '—';
   document.getElementById('rg-guest-location').textContent = [gift.village, gift.commune, gift.district, gift.province].filter(Boolean).join(', ') || 'មិនកំណត់ទីតាំង';
   document.getElementById('rg-original-amount').textContent = formatReturnMoney(gift.amount, origCurr);
 
-  renderReturnEventTypePills(info ? info.eventType : 'ការ');
-  document.getElementById('rg-event-date').value = info ? (info.eventDate || '') : '';
-  const currSel = document.getElementById('rg-return-currency');
-  currSel.value = info ? (info.returnCurrency || origCurr) : origCurr;
-  const amtInput = document.getElementById('rg-return-amount');
-  amtInput.value = (info && info.returnAmount) ? info.returnAmount : (Number(gift.amount) || '');
-  document.getElementById('rg-extra-note').value = info ? (info.isStructured ? info.plainNote : '') : (gift.note || '');
-
   const clearBtn = document.getElementById('rg-clear-btn');
   if (clearBtn) {
-    if (info && info.isStructured) clearBtn.classList.remove('hidden');
+    if (parsed.isStructured && parsed.events.length > 0) clearBtn.classList.remove('hidden');
     else clearBtn.classList.add('hidden');
   }
 
-  renderReturnQuickTopupButtons(currSel.value, gift.amount);
-  updateReturnAmountDiffBadge();
+  let initialIdx = -1;
+  if (focusEventIndex !== null && parsed.events[focusEventIndex]) {
+    initialIdx = focusEventIndex;
+  } else if (parsed.events.length > 0) {
+    const firstPending = parsed.events.findIndex(e => !e.done);
+    initialIdx = firstPending !== -1 ? firstPending : -1;
+  }
 
   const modal = document.getElementById('return-gift-modal');
   if (modal) {
     modal.classList.remove('hidden');
     modal.classList.add('flex');
+  }
+
+  if (initialIdx !== -1) {
+    editReturnEventInModal(initialIdx);
+  } else {
+    document.getElementById('rg-edit-index').value = '-1';
+    renderReturnEventTypePills(parsed.events.length > 0 ? 'បង្កក់កូន' : 'ការ');
+    document.getElementById('rg-event-date').value = '';
+    const currSel = document.getElementById('rg-return-currency');
+    currSel.value = origCurr;
+    document.getElementById('rg-return-amount').value = Number(gift.amount) || '';
+    document.getElementById('rg-extra-note').value = parsed.events.length > 0
+      ? (parsed.isStructured ? parsed.plainNote : '')
+      : (gift.note || '');
+    renderReturnQuickTopupButtons(currSel.value, gift.amount);
+    updateReturnAmountDiffBadge();
+    renderReturnGiftHistoryInModal(gift, -1);
+    setReturnModalFormMode(parsed.events.length > 0 ? `➕ កំពុងបន្ថែមកម្មវិធីថ្មី (លើកទី ${parsed.events.length + 1})` : '', true);
   }
 }
 
@@ -2456,52 +2716,323 @@ async function saveReturnGiftPlan(markSettled = false) {
   const gift = state.gifts.find(g => String(g.id) === String(giftId));
   if (!gift) return;
 
+  const editIdx = parseInt(document.getElementById('rg-edit-index')?.value || '-1', 10);
   const eventType = document.getElementById('rg-event-type')?.value || 'ការ';
   const eventDate = document.getElementById('rg-event-date')?.value || '';
   const returnAmount = parseFloat(document.getElementById('rg-return-amount')?.value || '0') || 0;
   const returnCurrency = document.getElementById('rg-return-currency')?.value || (gift.currency === 'USD' ? 'USD' : 'KHR');
   const extraNote = document.getElementById('rg-extra-note')?.value.trim() || '';
 
-  const newNote = buildGiftNoteWithReturnInfo({ eventType, eventDate, returnAmount, returnCurrency }, extraNote);
-  const newStatus = markSettled ? 'សងដៃរួច' : (gift.status || 'ជំពាក់ដៃយើង');
+  const parsed = parseGiftReturnEvents(gift);
+  const events = [...parsed.events];
+  const existingDone = (editIdx >= 0 && events[editIdx]) ? events[editIdx].done : false;
+  const newEvent = {
+    eventType,
+    eventDate,
+    returnAmount: returnAmount > 0 ? returnAmount : null,
+    returnCurrency,
+    done: markSettled ? true : existingDone
+  };
 
-  gift.note = newNote;
-  gift.status = newStatus;
+  if (editIdx >= 0 && events[editIdx]) {
+    events[editIdx] = newEvent;
+  } else {
+    events.push(newEvent);
+  }
 
   closeReturnGiftModal();
-  renderDashboard();
-  renderGiftsTable();
-  showToast(
+  await persistGiftEventsUpdate(
+    gift,
+    events,
+    extraNote,
     markSettled
       ? `✅ បានបញ្ជាក់សងដៃ "${gift.guest_name}" រួចរាល់!`
-      : `📅 បានរក្សាទុកការណាត់សងដៃ "${gift.guest_name}" ជោគជ័យ!`,
-    'success'
+      : (editIdx >= 0
+          ? `📅 បានកែប្រែកម្មវិធីលើកទី ${editIdx + 1} ជោគជ័យ!`
+          : `📅 បានបន្ថែមកម្មវិធីថ្មី (លើកទី ${events.length}) ជោគជ័យ!`)
   );
-
-  if (state.apiUrl) {
-    callBackend('updateGift', 'POST', { id: gift.id, note: newNote, status: newStatus }, true).then(res => {
-      if (!res || !res.success) {
-        showToast('ចំណាំ៖ ការរក្សាទុកទៅ Google Sheet មានបញ្ហាបណ្តោះអាសន្ន', 'warning');
-      }
-    });
-  }
 }
 
 async function clearGiftReturnPlan() {
   const giftId = document.getElementById('rg-gift-id')?.value;
   const gift = state.gifts.find(g => String(g.id) === String(giftId));
   if (!gift) return;
-  const info = parseGiftReturnInfo(gift);
-  const cleanNote = info ? info.plainNote : gift.note;
+  const parsed = parseGiftReturnEvents(gift);
+  const cleanNote = parsed.plainNote || '';
 
   gift.note = cleanNote;
   closeReturnGiftModal();
   renderDashboard();
   renderGiftsTable();
-  showToast(`បានលុបការណាត់សងដៃ "${gift.guest_name}"`, 'info');
+  if (!document.getElementById('monthly-events-modal')?.classList.contains('hidden')) {
+    renderMonthlyEventsReport();
+  }
+  showToast(`បានលុបការណាត់សងដៃទាំងអស់ "${gift.guest_name}"`, 'info');
 
   if (state.apiUrl) {
     callBackend('updateGift', 'POST', { id: gift.id, note: cleanNote }, true);
+  }
+}
+
+// ==========================================
+// MONTHLY / YEARLY RETURN EVENTS REPORT (មករា – ធ្នូ)
+// ==========================================
+
+let activeMonthlyReportMonth = 'all';
+
+function getAllReturnEventsFlattened() {
+  const all = [];
+  state.gifts.forEach(g => {
+    const parsed = parseGiftReturnEvents(g);
+    const origCurr = String(g.currency || '').toUpperCase() === 'USD' ? 'USD' : 'KHR';
+    parsed.events.forEach((ev, idx) => {
+      let year = '';
+      let month = 0;
+      if (ev.eventDate && /^\d{4}-\d{2}-\d{2}$/.test(ev.eventDate)) {
+        year = ev.eventDate.slice(0, 4);
+        month = parseInt(ev.eventDate.slice(5, 7), 10);
+      }
+      const amt = (ev.returnAmount && Number(ev.returnAmount) > 0) ? Number(ev.returnAmount) : (Number(g.amount) || 0);
+      const curr = (ev.returnAmount && Number(ev.returnAmount) > 0) ? ev.returnCurrency : origCurr;
+      all.push({
+        gift: g,
+        eventIndex: idx,
+        eventType: ev.eventType || 'ការ',
+        eventDate: ev.eventDate || '',
+        year,
+        month,
+        amount: amt,
+        currency: curr,
+        hasExplicitAmount: Boolean(ev.returnAmount && Number(ev.returnAmount) > 0),
+        done: Boolean(ev.done)
+      });
+    });
+  });
+  return all;
+}
+
+function openMonthlyEventsModal(defaultMonth = 'all') {
+  activeMonthlyReportMonth = defaultMonth;
+  const yearSel = document.getElementById('me-year-filter');
+  if (yearSel) {
+    const allEvents = getAllReturnEventsFlattened();
+    const curYear = String(new Date().getFullYear());
+    const years = Array.from(new Set([curYear, ...allEvents.map(e => e.year).filter(Boolean)])).sort();
+    yearSel.innerHTML = '<option value="all">ឆ្នាំទាំងអស់</option>' +
+      years.map(y => `<option value="${y}" ${y === curYear ? 'selected' : ''}>ឆ្នាំ ${y}</option>`).join('');
+  }
+  const typeSel = document.getElementById('me-type-filter');
+  if (typeSel) typeSel.value = 'all';
+  const statusSel = document.getElementById('me-status-filter');
+  if (statusSel) statusSel.value = 'all';
+
+  renderMonthlyEventsReport();
+  const modal = document.getElementById('monthly-events-modal');
+  if (modal) {
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+}
+
+function closeMonthlyEventsModal() {
+  const modal = document.getElementById('monthly-events-modal');
+  if (modal) {
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+  }
+}
+
+function selectMonthlyReportMonth(m) {
+  activeMonthlyReportMonth = m;
+  renderMonthlyEventsReport();
+}
+
+function selectMonthlyReportType(typeKey) {
+  const sel = document.getElementById('me-type-filter');
+  if (sel) sel.value = sel.value === typeKey ? 'all' : typeKey;
+  renderMonthlyEventsReport();
+}
+
+function renderMonthlyEventsReport() {
+  const yearFilter = document.getElementById('me-year-filter')?.value || 'all';
+  const typeFilter = document.getElementById('me-type-filter')?.value || 'all';
+  const statusFilter = document.getElementById('me-status-filter')?.value || 'all';
+
+  const allEvents = getAllReturnEventsFlattened();
+  const yearScoped = allEvents.filter(e =>
+    (yearFilter === 'all' || e.year === yearFilter) &&
+    (typeFilter === 'all' || e.eventType === typeFilter) &&
+    (statusFilter === 'all' || (statusFilter === 'done' ? e.done : !e.done))
+  );
+
+  // Build month counts for pill badges
+  const monthCounts = Array(13).fill(0);
+  yearScoped.forEach(e => { if (e.month >= 1 && e.month <= 12) monthCounts[e.month]++; });
+
+  const pillsEl = document.getElementById('me-month-pills');
+  if (pillsEl) {
+    const allActive = activeMonthlyReportMonth === 'all';
+    const pills = [
+      `<button type="button" onclick="selectMonthlyReportMonth('all')" class="px-2.5 py-1 rounded-xl text-xs font-bold border transition cursor-pointer ${
+        allActive ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-indigo-50'
+      }">ទាំងអស់ ១២ ខែ (${yearScoped.length})</button>`
+    ];
+    for (let m = 1; m <= 12; m++) {
+      const isAct = String(activeMonthlyReportMonth) === String(m);
+      const cnt = monthCounts[m];
+      pills.push(`
+        <button type="button" onclick="selectMonthlyReportMonth(${m})" class="px-2.5 py-1 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+          isAct
+            ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+            : (cnt > 0 ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100 font-bold' : 'bg-white text-gray-400 border-gray-200 hover:bg-gray-50')
+        }">${KHMER_MONTH_NAMES[m - 1]}${cnt > 0 ? ` (${cnt})` : ''}</button>
+      `);
+    }
+    pillsEl.innerHTML = pills.join('');
+  }
+
+  const filtered = activeMonthlyReportMonth === 'all'
+    ? yearScoped
+    : yearScoped.filter(e => e.month === Number(activeMonthlyReportMonth));
+
+  // Compute totals
+  let doneCount = 0, pendingCount = 0;
+  let totalUSD = 0, totalKHR = 0;
+  let paidUSD = 0, paidKHR = 0;
+  let pendUSD = 0, pendKHR = 0;
+  const byType = new Map();
+
+  filtered.forEach(e => {
+    if (e.done) {
+      doneCount++;
+      if (e.currency === 'USD') paidUSD += e.amount;
+      else paidKHR += e.amount;
+    } else {
+      pendingCount++;
+      if (e.currency === 'USD') pendUSD += e.amount;
+      else pendKHR += e.amount;
+    }
+    if (e.currency === 'USD') totalUSD += e.amount;
+    else totalKHR += e.amount;
+
+    if (!byType.has(e.eventType)) byType.set(e.eventType, { count: 0, usd: 0, khr: 0 });
+    const t = byType.get(e.eventType);
+    t.count++;
+    if (e.currency === 'USD') t.usd += e.amount;
+    else t.khr += e.amount;
+  });
+
+  const sumCountEl = document.getElementById('me-sum-count');
+  const sumCountSubEl = document.getElementById('me-sum-count-sub');
+  const sumTotalEl = document.getElementById('me-sum-total');
+  const sumPaidEl = document.getElementById('me-sum-paid');
+  const sumPendingEl = document.getElementById('me-sum-pending');
+  if (sumCountEl) sumCountEl.textContent = `${filtered.length} កម្មវិធី`;
+  if (sumCountSubEl) sumCountSubEl.textContent = `✅ សងរួច: ${doneCount} • ⏰ រង់ចាំ: ${pendingCount}`;
+  if (sumTotalEl) sumTotalEl.textContent = formatBudgetSummary(totalUSD, totalKHR) || '0 ៛';
+  if (sumPaidEl) sumPaidEl.textContent = `✅ សងរួច: ${formatBudgetSummary(paidUSD, paidKHR) || '0'}`;
+  if (sumPendingEl) sumPendingEl.textContent = `⏰ នៅត្រៀម: ${formatBudgetSummary(pendUSD, pendKHR) || '0'}`;
+
+  // Type breakdown chips
+  const typeBreakEl = document.getElementById('me-type-breakdown');
+  if (typeBreakEl) {
+    typeBreakEl.innerHTML = Array.from(byType.entries()).map(([tKey, tVal]) => {
+      const meta = getReturnEventMeta(tKey);
+      const isActive = typeFilter === tKey;
+      const tMoney = formatBudgetSummary(tVal.usd, tVal.khr);
+      return `
+        <button type="button" onclick="selectMonthlyReportType('${escapeHtml(tKey)}')"
+          class="px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
+            isActive ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-700 border-gray-200 hover:bg-amber-50'
+          }">
+          ${meta.icon} ${escapeHtml(meta.key)}: ${tVal.count} (${tMoney || '0'})
+        </button>
+      `;
+    }).join('');
+  }
+
+  const contentEl = document.getElementById('me-report-content');
+  if (!contentEl) return;
+
+  if (activeMonthlyReportMonth === 'all') {
+    // 12-Month Summary Table
+    const rows = [];
+    for (let m = 1; m <= 12; m++) {
+      const mEvents = yearScoped.filter(e => e.month === m);
+      let mDone = 0, mPend = 0, mUSD = 0, mKHR = 0;
+      const mTypes = new Map();
+      mEvents.forEach(e => {
+        if (e.done) mDone++; else mPend++;
+        if (e.currency === 'USD') mUSD += e.amount; else mKHR += e.amount;
+        mTypes.set(e.eventType, (mTypes.get(e.eventType) || 0) + 1);
+      });
+      const typeBadges = Array.from(mTypes.entries()).map(([tk, tc]) => {
+        const meta = getReturnEventMeta(tk);
+        return `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 whitespace-nowrap">${meta.icon} ${escapeHtml(meta.key)} ${tc}</span>`;
+      }).join(' ');
+      rows.push(`
+        <tr onclick="selectMonthlyReportMonth(${m})" class="border-b cursor-pointer transition ${mEvents.length > 0 ? 'bg-amber-50/30 hover:bg-amber-100/50' : 'hover:bg-gray-50 text-gray-400'}">
+          <td class="px-3 py-2.5 font-bold whitespace-nowrap">ខែ${KHMER_MONTH_NAMES[m - 1]}</td>
+          <td class="px-3 py-2.5 text-center font-extrabold ${mEvents.length > 0 ? 'text-indigo-700' : 'text-gray-300'}">${mEvents.length}</td>
+          <td class="px-3 py-2.5"><div class="flex flex-wrap gap-1">${typeBadges || '—'}</div></td>
+          <td class="px-3 py-2.5 text-center text-xs font-bold text-emerald-700">${mDone || '—'}</td>
+          <td class="px-3 py-2.5 text-center text-xs font-bold text-amber-700">${mPend || '—'}</td>
+          <td class="px-3 py-2.5 text-right font-bold whitespace-nowrap ${mEvents.length > 0 ? 'text-gray-900' : 'text-gray-300'}">${formatBudgetSummary(mUSD, mKHR) || '—'}</td>
+        </tr>
+      `);
+    }
+    contentEl.innerHTML = `
+      <div class="overflow-x-auto rounded-2xl border border-gray-200">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-gray-50 text-gray-600 uppercase font-bold">
+            <tr>
+              <th class="px-3 py-2.5">ខែ</th>
+              <th class="px-3 py-2.5 text-center">ចំនួន</th>
+              <th class="px-3 py-2.5">ប្រភេទកម្មវិធី</th>
+              <th class="px-3 py-2.5 text-center">សងរួច</th>
+              <th class="px-3 py-2.5 text-center">រង់ចាំ</th>
+              <th class="px-3 py-2.5 text-right">ចំណាយសរុប</th>
+            </tr>
+          </thead>
+          <tbody>${rows.join('')}</tbody>
+        </table>
+      </div>
+    `;
+  } else {
+    // Detailed List for Selected Month
+    if (filtered.length === 0) {
+      contentEl.innerHTML = `<div class="p-8 text-center text-gray-400 text-sm bg-gray-50 rounded-2xl border border-gray-100">មិនមានកម្មវិធីត្រូវនឹងខែ${KHMER_MONTH_NAMES[Number(activeMonthlyReportMonth) - 1]} ទេ</div>`;
+      return;
+    }
+    const sorted = [...filtered].sort((a, b) => (a.eventDate || '9999-12-31').localeCompare(b.eventDate || '9999-12-31'));
+    contentEl.innerHTML = `
+      <div class="space-y-2">
+        ${sorted.map(e => {
+          const meta = getReturnEventMeta(e.eventType);
+          const loc = [e.gift.village, e.gift.commune, e.gift.district, e.gift.province].filter(Boolean).join(', ');
+          return `
+            <div class="p-3 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${e.done ? 'bg-emerald-50/40 border-emerald-200' : 'bg-white border-amber-200'}">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="font-bold text-gray-900 text-sm ${e.done ? 'gift-settled-strike text-gray-500' : ''}">${escapeHtml(e.gift.guest_name)}</span>
+                  <span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800 border border-amber-200">${meta.icon} ${escapeHtml(meta.key)}</span>
+                  <span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full ${e.done ? 'bg-emerald-100 text-emerald-800' : 'bg-orange-100 text-orange-800'}">${e.done ? '✅ បានសងរួច' : '⏰ រង់ចាំ'}</span>
+                </div>
+                <div class="text-[11px] text-gray-500 mt-0.5">
+                  ${e.eventDate ? `📅 ${formatReturnDateDisplay(e.eventDate)}` : ''}${loc ? ` • 📍 ${escapeHtml(loc)}` : ''}
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="font-extrabold text-sm ${e.done ? 'text-emerald-700 gift-settled-strike' : 'text-amber-800'}">${formatReturnMoney(e.amount, e.currency)}</span>
+                <button type="button" onclick="openReturnGiftModal('${e.gift.id}', ${e.eventIndex})" class="px-2.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold transition cursor-pointer">
+                  <i class="fa-solid fa-calendar-check mr-1"></i> សងដៃ
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
   }
 }
 
@@ -5323,7 +5854,7 @@ function initEventListeners() {
   }
 
   // Close modals when clicking backdrop
-  ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'delete-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal', 'inv-locations-manager-modal', 'gift-locations-manager-modal', 'return-gift-modal'].forEach(modalId => {
+  ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'delete-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal', 'inv-locations-manager-modal', 'gift-locations-manager-modal', 'return-gift-modal', 'monthly-events-modal'].forEach(modalId => {
     const modalEl = document.getElementById(modalId);
     if (modalEl) {
       modalEl.addEventListener('click', (e) => {
@@ -5338,7 +5869,7 @@ function initEventListeners() {
   // Close modals on Escape key
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'delete-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal', 'inv-locations-manager-modal', 'gift-locations-manager-modal', 'return-gift-modal'].forEach(modalId => {
+      ['location-modal', 'category-modal', 'settings-modal', 'logout-confirm-modal', 'delete-confirm-modal', 'change-password-modal', 'export-book-modal', 'invitation-modal', 'address-picker-modal', 'inv-locations-manager-modal', 'gift-locations-manager-modal', 'return-gift-modal', 'monthly-events-modal'].forEach(modalId => {
         const modalEl = document.getElementById(modalId);
         if (modalEl && !modalEl.classList.contains('hidden')) {
           modalEl.classList.add('hidden');
