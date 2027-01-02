@@ -2421,6 +2421,21 @@ function selectReturnEventType(typeKey) {
 function renderReturnQuickTopupButtons(currency, originalAmount) {
   const container = document.getElementById('rg-quick-topup-btns');
   if (!container) return;
+  const isNewGuest = document.getElementById('rg-is-new-guest')?.value === '1';
+
+  if (isNewGuest) {
+    const presets = currency === 'USD'
+      ? [{ label: '$10', val: 10 }, { label: '$20', val: 20 }, { label: '$25', val: 25 }, { label: '$50', val: 50 }, { label: '$100', val: 100 }]
+      : [{ label: '50,000 ៛', val: 50000 }, { label: '60,000 ៛', val: 60000 }, { label: '80,000 ៛', val: 80000 }, { label: '100,000 ៛', val: 100000 }, { label: '120,000 ៛', val: 120000 }];
+    container.innerHTML = presets.map(p => `
+      <button type="button" onclick="setNewGuestInviteAmount(${p.val})"
+        class="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold transition cursor-pointer">
+        ${p.label}
+      </button>
+    `).join('');
+    return;
+  }
+
   const base = Number(originalAmount) || 0;
   const steps = currency === 'USD'
     ? [{ label: 'ស្មើដើម', add: 0 }, { label: '+$5', add: 5 }, { label: '+$10', add: 10 }, { label: '+$20', add: 20 }]
@@ -2432,6 +2447,12 @@ function renderReturnQuickTopupButtons(currency, originalAmount) {
       ${st.label}
     </button>
   `).join('');
+}
+
+function setNewGuestInviteAmount(val) {
+  const amtInput = document.getElementById('rg-return-amount');
+  if (amtInput) amtInput.value = val;
+  updateReturnAmountDiffBadge();
 }
 
 function applyReturnTopup(addAmount) {
@@ -2446,6 +2467,11 @@ function applyReturnTopup(addAmount) {
 
 function updateReturnAmountDiffBadge() {
   const badge = document.getElementById('rg-diff-badge');
+  const isNewGuest = document.getElementById('rg-is-new-guest')?.value === '1';
+  if (isNewGuest) {
+    if (badge) badge.classList.add('hidden');
+    return;
+  }
   const giftId = document.getElementById('rg-gift-id')?.value;
   const gift = state.gifts.find(g => String(g.id) === String(giftId));
   const retAmt = parseFloat(document.getElementById('rg-return-amount')?.value || '0') || 0;
@@ -2595,7 +2621,9 @@ async function persistGiftEventsUpdate(gift, events, plainNote, successMsg) {
     const doneCount = events.filter(e => e.done).length;
     if (doneCount === events.length) newStatus = 'សងដៃរួច';
     else if (doneCount > 0) newStatus = 'សងខ្លះ';
-    else if (newStatus === 'សងដៃរួច') newStatus = 'ជំពាក់ដៃយើង';
+    else if (newStatus === 'សងដៃរួច') {
+      newStatus = Number(gift.amount) === 0 ? 'ជំពាក់គេ' : 'ជំពាក់ដៃយើង';
+    }
   }
 
   gift.note = newNote;
@@ -2652,9 +2680,59 @@ async function deleteReturnEventInModal(idx) {
   renderReturnGiftHistoryInModal(gift, -1);
 }
 
+function openNewGuestInviteModal() {
+  document.getElementById('rg-gift-id').value = '';
+  document.getElementById('rg-is-new-guest').value = '1';
+  document.getElementById('rg-edit-index').value = '-1';
+
+  const titleEl = document.getElementById('rg-modal-title');
+  const subEl = document.getElementById('rg-modal-subtitle');
+  const iconEl = document.getElementById('rg-modal-icon');
+  if (titleEl) titleEl.textContent = 'បន្ថែមភ្ញៀវថ្មីមកហៅ';
+  if (subEl) subEl.textContent = 'កត់ត្រាកម្មវិធីថ្មី (មិនបំប៉ោងចំណងដៃសរុបលើ Dashboard)';
+  if (iconEl) iconEl.className = 'fa-solid fa-user-plus';
+
+  document.getElementById('rg-guest-summary-box')?.classList.add('hidden');
+  document.getElementById('rg-events-history-box')?.classList.add('hidden');
+  document.getElementById('rg-clear-btn')?.classList.add('hidden');
+  document.getElementById('rg-new-guest-fields')?.classList.remove('hidden');
+  setReturnModalFormMode('');
+
+  document.getElementById('rg-new-guest-name').value = '';
+  document.getElementById('rg-new-guest-location').value = '';
+  document.getElementById('rg-new-guest-side').value = 'ខាងប្រុស';
+
+  renderReturnEventTypePills('ការ');
+  document.getElementById('rg-event-date').value = '';
+  const currSel = document.getElementById('rg-return-currency');
+  currSel.value = 'KHR';
+  document.getElementById('rg-return-amount').value = '';
+  document.getElementById('rg-extra-note').value = '';
+
+  renderReturnQuickTopupButtons('KHR', 0);
+  updateReturnAmountDiffBadge();
+
+  const modal = document.getElementById('return-gift-modal');
+  if (modal) {
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    setTimeout(() => document.getElementById('rg-new-guest-name')?.focus(), 50);
+  }
+}
+
 function openReturnGiftModal(giftId, focusEventIndex = null) {
   const gift = state.gifts.find(g => String(g.id) === String(giftId));
   if (!gift) return;
+
+  document.getElementById('rg-is-new-guest').value = '0';
+  const titleEl = document.getElementById('rg-modal-title');
+  const subEl = document.getElementById('rg-modal-subtitle');
+  const iconEl = document.getElementById('rg-modal-icon');
+  if (titleEl) titleEl.textContent = 'កត់ត្រាការណាត់ទៅសងដៃ';
+  if (subEl) subEl.textContent = 'កំណត់ប្រភេទកម្មវិធី ថ្ងៃកម្មវិធី និងទឹកប្រាក់ត្រូវសងគេវិញ';
+  if (iconEl) iconEl.className = 'fa-solid fa-calendar-check';
+  document.getElementById('rg-guest-summary-box')?.classList.remove('hidden');
+  document.getElementById('rg-new-guest-fields')?.classList.add('hidden');
 
   const origCurr = String(gift.currency || '').toUpperCase() === 'USD' ? 'USD' : 'KHR';
   const parsed = parseGiftReturnEvents(gift);
@@ -2712,16 +2790,79 @@ function closeReturnGiftModal() {
 }
 
 async function saveReturnGiftPlan(markSettled = false) {
+  const isNewGuest = document.getElementById('rg-is-new-guest')?.value === '1';
+  const eventType = document.getElementById('rg-event-type')?.value || 'ការ';
+  const eventDate = document.getElementById('rg-event-date')?.value || '';
+  const returnAmount = parseFloat(document.getElementById('rg-return-amount')?.value || '0') || 0;
+  const returnCurrency = document.getElementById('rg-return-currency')?.value || 'KHR';
+  const extraNote = document.getElementById('rg-extra-note')?.value.trim() || '';
+
+  if (isNewGuest) {
+    const guestName = document.getElementById('rg-new-guest-name')?.value.trim() || '';
+    const guestLocation = document.getElementById('rg-new-guest-location')?.value.trim() || '';
+    const guestSide = document.getElementById('rg-new-guest-side')?.value || 'ខាងប្រុស';
+
+    if (!guestName) {
+      showToast('សូមបញ្ចូលឈ្មោះភ្ញៀវថ្មី!', 'warning');
+      document.getElementById('rg-new-guest-name')?.focus();
+      return;
+    }
+    if (returnAmount <= 0) {
+      showToast('សូមបញ្ចូលទឹកប្រាក់ត្រូវចងគេ!', 'warning');
+      document.getElementById('rg-return-amount')?.focus();
+      return;
+    }
+
+    const newNote = buildGiftNoteWithEvents(
+      [{ eventType, eventDate, returnAmount, returnCurrency, done: markSettled }],
+      extraNote
+    );
+    const giftData = {
+      guest_name: guestName,
+      gender: 'ប្រុស',
+      guest_side: guestSide,
+      relation: 'ភ្ញៀវថ្មី',
+      invite_method: 'ផ្ទាល់',
+      amount: 0,
+      currency: returnCurrency,
+      status: markSettled ? 'សងដៃរួច' : 'ជំពាក់គេ',
+      province: guestLocation,
+      district: '',
+      commune: '',
+      village: '',
+      note: newNote
+    };
+
+    if (state.apiUrl) {
+      const res = await callBackend('addGift', 'POST', giftData);
+      if (res && res.success) giftData.id = res.id;
+      else giftData.id = 'GIFT_' + Date.now();
+    } else {
+      giftData.id = 'GIFT_' + Date.now();
+    }
+    giftData.created_at = new Date().toLocaleString('km-KH');
+    state.gifts.unshift(giftData);
+
+    closeReturnGiftModal();
+    renderDashboard();
+    renderGiftsTable();
+    if (!document.getElementById('monthly-events-modal')?.classList.contains('hidden')) {
+      renderMonthlyEventsReport();
+    }
+    showToast(
+      markSettled
+        ? `✅ បានកត់ត្រាចងដៃភ្ញៀវថ្មី "${guestName}" រួចរាល់!`
+        : `➕ បានបន្ថែមភ្ញៀវថ្មីមកហៅ "${guestName}" ជោគជ័យ!`,
+      'success'
+    );
+    return;
+  }
+
   const giftId = document.getElementById('rg-gift-id')?.value;
   const gift = state.gifts.find(g => String(g.id) === String(giftId));
   if (!gift) return;
 
   const editIdx = parseInt(document.getElementById('rg-edit-index')?.value || '-1', 10);
-  const eventType = document.getElementById('rg-event-type')?.value || 'ការ';
-  const eventDate = document.getElementById('rg-event-date')?.value || '';
-  const returnAmount = parseFloat(document.getElementById('rg-return-amount')?.value || '0') || 0;
-  const returnCurrency = document.getElementById('rg-return-currency')?.value || (gift.currency === 'USD' ? 'USD' : 'KHR');
-  const extraNote = document.getElementById('rg-extra-note')?.value.trim() || '';
 
   const parsed = parseGiftReturnEvents(gift);
   const events = [...parsed.events];
@@ -3635,6 +3776,7 @@ function renderGiftsTable() {
     const returnBadgesHtml = renderGiftReturnBadgesHtml(g);
     const displayNote = returnInfo ? (returnInfo.isStructured ? returnInfo.plainNote : '') : (g.note || '');
     const multiBadge = (!isSettled && g.status !== 'ជំពាក់គេ') ? getGiftMultiDebtBadgeHtml(debtInfo, g.id) : '';
+    const isNewInvite = Number(g.amount) === 0 && Boolean(returnInfo);
     const rowBg = isSettled
       ? 'bg-emerald-50/35 hover:bg-emerald-50/60'
       : (returnInfo ? 'bg-amber-50/40 hover:bg-amber-50/70' : (debtInfo && debtInfo.owedCount >= 3 && g.status !== 'ជំពាក់គេ' ? 'bg-rose-50/35 hover:bg-rose-50/60' : 'hover:bg-pink-50/40'));
@@ -3647,6 +3789,7 @@ function renderGiftsTable() {
           <span class="px-2 py-0.5 text-[10px] rounded-full font-bold ${g.guest_side === 'ខាងស្រី' ? 'bg-pink-100 text-pink-700 border border-pink-200' : 'bg-blue-100 text-blue-700 border border-blue-200'}">
             ${escapeHtml(g.guest_side || 'ខាងប្រុស')}
           </span>
+          ${isNewInvite ? '<span class="px-1.5 py-0.5 text-[10px] rounded-full font-bold bg-violet-100 text-violet-800 border border-violet-200">🆕 ភ្ញៀវថ្មី</span>' : ''}
           ${multiBadge}
         </div>
         <div class="text-xs text-gray-500 mt-0.5">
@@ -3693,6 +3836,7 @@ function renderGiftsTable() {
       const returnBadgesHtml = renderGiftReturnBadgesHtml(g, true);
       const displayNote = returnInfo ? (returnInfo.isStructured ? returnInfo.plainNote : '') : (g.note || '');
       const multiBadge = (!isSettled && g.status !== 'ជំពាក់គេ') ? getGiftMultiDebtBadgeHtml(debtInfo, g.id) : '';
+      const isNewInvite = Number(g.amount) === 0 && Boolean(returnInfo);
       const cardBg = isSettled
         ? 'bg-emerald-50/35'
         : (returnInfo ? 'bg-amber-50/40' : (debtInfo && debtInfo.owedCount >= 3 && g.status !== 'ជំពាក់គេ' ? 'bg-rose-50/35' : ''));
@@ -3705,6 +3849,7 @@ function renderGiftsTable() {
               <span class="px-2 py-0.5 text-[10px] rounded-full font-bold whitespace-nowrap ${g.guest_side === 'ខាងស្រី' ? 'bg-pink-100 text-pink-700 border border-pink-200' : 'bg-blue-100 text-blue-700 border border-blue-200'}">
                 ${escapeHtml(g.guest_side || 'ខាងប្រុស')}
               </span>
+              ${isNewInvite ? '<span class="px-1.5 py-0.5 text-[10px] rounded-full font-bold bg-violet-100 text-violet-800 border border-violet-200">🆕 ភ្ញៀវថ្មី</span>' : ''}
               ${multiBadge}
             </div>
             <div class="text-xs text-gray-500 mt-0.5">
