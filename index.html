@@ -430,7 +430,7 @@
         </div>
 
         <!-- Metric Summary Cards for Invitations (Clickable Filters) -->
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
           <div id="inv-card-all" onclick="filterInvitationsByCard('all')" class="bg-white p-3 sm:p-3.5 rounded-2xl border border-pink-100 shadow-xs cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition">
             <div class="text-[11px] font-bold text-gray-500 uppercase">ភ្ញៀវសរុប</div>
             <div class="text-xl sm:text-2xl font-extrabold text-pink-600 mt-1" id="inv-count-total">0</div>
@@ -477,6 +477,16 @@
             <div class="text-xl sm:text-2xl font-extrabold text-rose-600 mt-1" id="inv-count-unseen">0</div>
             <div class="text-[10px] text-rose-500 mt-0.5">មិនទាន់បានបើក</div>
           </div>
+          <div id="inv-card-absent-gift" onclick="filterInvitationsByCard('absent-gift')" class="bg-gradient-to-br from-violet-50/80 to-white p-3 sm:p-3.5 rounded-2xl border border-violet-200 shadow-xs cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition">
+            <div class="text-[11px] font-bold text-violet-700 uppercase">🎁 មិនមក/ផ្ញើដៃ</div>
+            <div class="text-xl sm:text-2xl font-extrabold text-violet-600 mt-1" id="inv-count-absent-gift">0</div>
+            <div class="text-[10px] text-violet-600 mt-0.5">មិនចូលរួម តែផ្ញើដៃ</div>
+          </div>
+          <div id="inv-card-absent-no-gift" onclick="filterInvitationsByCard('absent-no-gift')" class="bg-gradient-to-br from-rose-50/80 to-white p-3 sm:p-3.5 rounded-2xl border border-rose-300 shadow-xs cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition">
+            <div class="text-[11px] font-bold text-rose-700 uppercase">🚫 មិនមក/មិនផ្ញើ</div>
+            <div class="text-xl sm:text-2xl font-extrabold text-rose-600 mt-1" id="inv-count-absent-no-gift">0</div>
+            <div class="text-[10px] text-rose-600 mt-0.5">មិនចូលរួម &amp; មិនផ្ញើដៃ</div>
+          </div>
         </div>
 
         <!-- Filter Toolbar -->
@@ -500,6 +510,8 @@
               <option value="ចូលមើលហើយមិនតប">🤐 ចូលមើលហើយមិនតប</option>
               <option value="បានតប/មក">🎉 បានតប/មក (Attending)</option>
               <option value="បានតប/មិនមក">❌ បានតប/មិនមក (Declined)</option>
+              <option value="មិនមក/ផ្ញើចំណងដៃ">🎁 មិនមក / ផ្ញើចំណងដៃ</option>
+              <option value="មិនមក/មិនផ្ញើ">🚫 មិនមក / មិនផ្ញើចំណងដៃ</option>
             </select>
 
             <!-- Filter by Invited Via -->
@@ -1612,6 +1624,8 @@
             <option value="ចូលមើលហើយមិនតប">🤐 ចូលមើលហើយមិនតប (Seen, No Reply)</option>
             <option value="បានតប/មក">🎉 បានតប/មក (Attending)</option>
             <option value="បានតប/មិនមក">❌ បានតប/មិនមក (Declined)</option>
+            <option value="មិនមក/ផ្ញើចំណងដៃ">🎁 មិនមក / ផ្ញើចំណងដៃ</option>
+            <option value="មិនមក/មិនផ្ញើ">🚫 មិនមក / មិនផ្ញើចំណងដៃ</option>
           </select>
         </div>
 
@@ -2047,7 +2061,7 @@
   </div>
 
   <!-- Core JavaScript -->
-  <script src="js/app.js?v=20270102b"></script>
+  <script src="js/app.js?v=20270102c"></script>
 </body>
 </html>
 

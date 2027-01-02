@@ -4356,6 +4356,12 @@ function filterInvitationsByCard(cardType) {
   } else if (cardType === 'unseen') {
     if (statusEl) statusEl.value = 'មិនចូលមើល';
     if (debtEl) debtEl.value = 'all';
+  } else if (cardType === 'absent-gift') {
+    if (statusEl) statusEl.value = 'មិនមក/ផ្ញើចំណងដៃ';
+    if (debtEl) debtEl.value = 'all';
+  } else if (cardType === 'absent-no-gift') {
+    if (statusEl) statusEl.value = 'មិនមក/មិនផ្ញើ';
+    if (debtEl) debtEl.value = 'all';
   }
 
   renderInvitationsTable();
@@ -4364,11 +4370,12 @@ function filterInvitationsByCard(cardType) {
 function updateInvCardHighlights(statusFilter, debtFilter) {
   const cardIds = [
     'inv-card-all', 'inv-card-invited', 'inv-card-not-invited', 'inv-card-family',
-    'inv-card-owe-me', 'inv-card-seen', 'inv-card-seen-no-reply', 'inv-card-unseen'
+    'inv-card-owe-me', 'inv-card-seen', 'inv-card-seen-no-reply', 'inv-card-unseen',
+    'inv-card-absent-gift', 'inv-card-absent-no-gift'
   ];
   cardIds.forEach(id => {
     const el = document.getElementById(id);
-    if (el) el.classList.remove('ring-2', 'ring-pink-500', 'ring-teal-500', 'ring-orange-500', 'ring-purple-500', 'ring-indigo-500', 'ring-emerald-500', 'ring-amber-500', 'ring-rose-500');
+    if (el) el.classList.remove('ring-2', 'ring-pink-500', 'ring-teal-500', 'ring-orange-500', 'ring-purple-500', 'ring-indigo-500', 'ring-emerald-500', 'ring-amber-500', 'ring-rose-500', 'ring-violet-500');
   });
 
   if (debtFilter === 'ជំពាក់ដៃខ្ញុំ' && statusFilter === 'all') {
@@ -4385,6 +4392,10 @@ function updateInvCardHighlights(statusFilter, debtFilter) {
     document.getElementById('inv-card-seen-no-reply')?.classList.add('ring-2', 'ring-amber-500');
   } else if (statusFilter === 'មិនចូលមើល') {
     document.getElementById('inv-card-unseen')?.classList.add('ring-2', 'ring-rose-500');
+  } else if (statusFilter === 'មិនមក/ផ្ញើចំណងដៃ') {
+    document.getElementById('inv-card-absent-gift')?.classList.add('ring-2', 'ring-violet-500');
+  } else if (statusFilter === 'មិនមក/មិនផ្ញើ') {
+    document.getElementById('inv-card-absent-no-gift')?.classList.add('ring-2', 'ring-rose-500');
   } else if (statusFilter === 'all' && debtFilter === 'all') {
     document.getElementById('inv-card-all')?.classList.add('ring-2', 'ring-pink-500');
   }
@@ -4503,6 +4514,8 @@ function renderInvitationsTable() {
   const seenCount = state.invitations.filter(i => (i.response_status || '') === 'ចូលមើល').length;
   const seenNoReplyCount = state.invitations.filter(i => (i.response_status || '') === 'ចូលមើលហើយមិនតប').length;
   const unseenCount = state.invitations.filter(i => (i.response_status || '') === 'មិនចូលមើល').length;
+  const absentGiftCount = state.invitations.filter(i => (i.response_status || '') === 'មិនមក/ផ្ញើចំណងដៃ').length;
+  const absentNoGiftCount = state.invitations.filter(i => (i.response_status || '') === 'មិនមក/មិនផ្ញើ').length;
 
   const totalEl = document.getElementById('inv-count-total');
   const invitedEl = document.getElementById('inv-count-invited');
@@ -4513,6 +4526,8 @@ function renderInvitationsTable() {
   const seenEl = document.getElementById('inv-count-seen');
   const seenNoReplyEl = document.getElementById('inv-count-seen-no-reply');
   const unseenEl = document.getElementById('inv-count-unseen');
+  const absentGiftEl = document.getElementById('inv-count-absent-gift');
+  const absentNoGiftEl = document.getElementById('inv-count-absent-no-gift');
 
   if (totalEl) totalEl.textContent = totalCount;
   if (invitedEl) invitedEl.textContent = invitedCount;
@@ -4523,6 +4538,8 @@ function renderInvitationsTable() {
   if (seenEl) seenEl.textContent = seenCount;
   if (seenNoReplyEl) seenNoReplyEl.textContent = seenNoReplyCount;
   if (unseenEl) unseenEl.textContent = unseenCount;
+  if (absentGiftEl) absentGiftEl.textContent = absentGiftCount;
+  if (absentNoGiftEl) absentNoGiftEl.textContent = absentNoGiftCount;
 
   updateInvCardHighlights(statusFilter, debtFilter);
 
@@ -4590,12 +4607,21 @@ function renderInvitationsTable() {
     const gInfo = giftDebtByName.get(normalizeGuestBaseName(inv.guest_name));
     const invMultiBadge = gInfo && gInfo.owedCount >= 2 ? getGiftMultiDebtBadgeHtml(gInfo) : '';
     const invAllSettled = Boolean(gInfo && gInfo.owedCount === 0 && gInfo.settledCount > 0);
+    const isAbsentGift = inv.response_status === 'មិនមក/ផ្ញើចំណងដៃ';
+    const isAbsentNoGift = inv.response_status === 'មិនមក/មិនផ្ញើ';
+    const rowHighlight = isAbsentNoGift
+      ? 'bg-rose-50/75 hover:bg-rose-100/70 border-l-4 border-l-rose-400'
+      : (isAbsentGift
+          ? 'bg-violet-50/75 hover:bg-violet-100/70 border-l-4 border-l-violet-500'
+          : (isDup ? 'bg-amber-50/40' : (invAllSettled ? 'bg-emerald-50/25' : '')));
     return `
-    <tr class="border-b hover:bg-pink-50/30 transition ${isDup ? 'bg-amber-50/40' : (invAllSettled ? 'bg-emerald-50/25' : '')}">
+    <tr class="border-b hover:bg-pink-50/30 transition ${rowHighlight}">
       <td class="px-4 py-3 text-sm text-gray-400">${startIndex + idx + 1}</td>
       <td class="px-4 py-3 font-bold text-gray-900">
         <div class="flex items-center gap-1.5 flex-wrap">
-          <span class="${invAllSettled ? 'text-gray-500 gift-settled-strike' : ''}">${escapeHtml(inv.guest_name)}</span>
+          <span class="${invAllSettled ? 'text-gray-500 gift-settled-strike' : (isAbsentNoGift ? 'text-rose-900' : (isAbsentGift ? 'text-violet-900' : ''))}">${escapeHtml(inv.guest_name)}</span>
+          ${isAbsentGift ? '<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-violet-100 text-violet-800 border border-violet-300">🎁 មិនមក • ផ្ញើដៃ</span>' : ''}
+          ${isAbsentNoGift ? '<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-100 text-rose-800 border border-rose-300">🚫 មិនមក • មិនផ្ញើដៃ</span>' : ''}
           ${invMultiBadge}
           ${invAllSettled ? '<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">✅ សងរួច</span>' : ''}
           ${isDup ? '<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800 border border-amber-300" title="មានឈ្មោះស្ទួន ឬស្រដៀងគ្នាក្នុងបញ្ជី">⚠️ ស្ទួន</span>' : ''}
@@ -4634,12 +4660,21 @@ function renderInvitationsTable() {
       const gInfo = giftDebtByName.get(normalizeGuestBaseName(inv.guest_name));
       const invMultiBadge = gInfo && gInfo.owedCount >= 2 ? getGiftMultiDebtBadgeHtml(gInfo) : '';
       const invAllSettled = Boolean(gInfo && gInfo.owedCount === 0 && gInfo.settledCount > 0);
+      const isAbsentGift = inv.response_status === 'មិនមក/ផ្ញើចំណងដៃ';
+      const isAbsentNoGift = inv.response_status === 'មិនមក/មិនផ្ញើ';
+      const cardHighlight = isAbsentNoGift
+        ? 'bg-rose-50/75 border-l-4 border-l-rose-400'
+        : (isAbsentGift
+            ? 'bg-violet-50/75 border-l-4 border-l-violet-500'
+            : (isDup ? 'bg-amber-50/40' : (invAllSettled ? 'bg-emerald-50/25' : '')));
       return `
-      <div class="p-4 hover:bg-pink-50/20 transition border-b border-gray-100 last:border-b-0 space-y-2.5 ${isDup ? 'bg-amber-50/40' : (invAllSettled ? 'bg-emerald-50/25' : '')}">
+      <div class="p-4 hover:bg-pink-50/20 transition border-b border-gray-100 last:border-b-0 space-y-2.5 ${cardHighlight}">
         <div class="flex items-start justify-between gap-2">
           <div>
             <div class="font-bold text-gray-900 text-base leading-tight flex items-center gap-1.5 flex-wrap">
-              <span class="${invAllSettled ? 'text-gray-500 gift-settled-strike' : ''}">${escapeHtml(inv.guest_name)}</span>
+              <span class="${invAllSettled ? 'text-gray-500 gift-settled-strike' : (isAbsentNoGift ? 'text-rose-900' : (isAbsentGift ? 'text-violet-900' : ''))}">${escapeHtml(inv.guest_name)}</span>
+              ${isAbsentGift ? '<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-violet-100 text-violet-800 border border-violet-300">🎁 មិនមក • ផ្ញើដៃ</span>' : ''}
+              ${isAbsentNoGift ? '<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-100 text-rose-800 border border-rose-300">🚫 មិនមក • មិនផ្ញើដៃ</span>' : ''}
               ${invMultiBadge}
               ${invAllSettled ? '<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">✅ សងរួច</span>' : ''}
               ${isDup ? '<span class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800 border border-amber-300">⚠️ ស្ទួន</span>' : ''}
@@ -4835,6 +4870,10 @@ function getInvResponseDropdown(id, currentStatus) {
     colorClass = 'bg-teal-50 border-teal-300 text-teal-800 font-bold';
   } else if (status === 'បានតប/មិនមក') {
     colorClass = 'bg-gray-100 border-gray-300 text-gray-600';
+  } else if (status === 'មិនមក/ផ្ញើចំណងដៃ') {
+    colorClass = 'bg-violet-100 border-violet-400 text-violet-900 font-bold';
+  } else if (status === 'មិនមក/មិនផ្ញើ') {
+    colorClass = 'bg-rose-100 border-rose-400 text-rose-900 font-bold';
   }
 
   return `
@@ -4846,6 +4885,8 @@ function getInvResponseDropdown(id, currentStatus) {
       <option value="ចូលមើលហើយមិនតប" ${status === 'ចូលមើលហើយមិនតប' ? 'selected' : ''}>🤐 ចូលមើលហើយមិនតប</option>
       <option value="បានតប/មក" ${status === 'បានតប/មក' ? 'selected' : ''}>🎉 បានតប/មក</option>
       <option value="បានតប/មិនមក" ${status === 'បានតប/មិនមក' ? 'selected' : ''}>❌ បានតប/មិនមក</option>
+      <option value="មិនមក/ផ្ញើចំណងដៃ" ${status === 'មិនមក/ផ្ញើចំណងដៃ' ? 'selected' : ''}>🎁 មិនមក/ផ្ញើចំណងដៃ</option>
+      <option value="មិនមក/មិនផ្ញើ" ${status === 'មិនមក/មិនផ្ញើ' ? 'selected' : ''}>🚫 មិនមក/មិនផ្ញើ</option>
     </select>
   `;
 }
