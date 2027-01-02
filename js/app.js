@@ -5722,11 +5722,14 @@ function renderBookPreview() {
       <h1 class="text-2xl sm:text-3xl font-extrabold text-gray-900 font-serif-title mb-1">
         សៀវភៅកត់ត្រាចំណងដៃអាពាហ៍ពិពាហ៍
       </h1>
-      <p class="text-base font-bold text-pink-700 mb-2">
-        ម្ចាស់ដើមការ៖ <span class="text-gray-900 font-extrabold">PEUNG VIREAK</span>
+      <p class="text-base sm:text-lg font-bold text-pink-700 mb-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+        <span>កូនប្រុស៖ <strong class="text-gray-900 font-extrabold">ប៉ឹង វិរះ</strong></span>
+        <span class="text-rose-400">♥</span>
+        <span>កូនស្រី៖ <strong class="text-gray-900 font-extrabold">អោ ទូច</strong></span>
       </p>
-      <div class="inline-block px-4 py-1 rounded-full bg-white border border-pink-200 text-xs text-gray-600 font-medium">
-        កាលបរិច្ឆេទបោះពុម្ព៖ ${todayStr}
+      <div class="inline-block px-4 py-1.5 rounded-2xl bg-white border border-pink-200 text-xs text-gray-700 font-semibold leading-relaxed">
+        <div>ថ្ងៃច័ន្ទ ១២កើត ខែមិគសិរ ឆ្នាំមមី អដ្ឋស័ក ព.ស. ២៥៧០</div>
+        <div class="text-pink-700">ត្រូវនឹងថ្ងៃទី២១ ខែធ្នូ ឆ្នាំ២០២៦</div>
       </div>
 
       <!-- Quick Stats in Header -->
@@ -5819,7 +5822,7 @@ function renderBookPreview() {
         <div class="text-center w-48">
           <p class="font-medium mb-16">ហត្ថលេខាខាងកូនកំលោះ</p>
           <div class="border-t border-gray-400 pt-1">
-            <strong>PEUNG VIREAK</strong>
+            <strong>ប៉ឹង វិរះ</strong>
           </div>
         </div>
         <div class="text-center w-60 text-[11px] text-gray-500 italic pb-2">
@@ -5828,7 +5831,7 @@ function renderBookPreview() {
         <div class="text-center w-48">
           <p class="font-medium mb-16">ហត្ថលេខាខាងកូនក្រមុំ</p>
           <div class="border-t border-gray-400 pt-1">
-            <strong>ភរិយា</strong>
+            <strong>អោ ទូច</strong>
           </div>
         </div>
       </div>
